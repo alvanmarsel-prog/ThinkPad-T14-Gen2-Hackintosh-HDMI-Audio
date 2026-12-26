@@ -72,6 +72,22 @@ Equipo de prueba: **Lenovo ThinkPad T14 Gen 2 (`20W1S55C0M`, BIOS `N34ET72W 1.72
 
 ---
 
+## Instalador Automático Todo-en-Uno para Windows (`.exe` — 1 solo clic)
+
+Si partes desde **Windows 10 o Windows 11** y quieres preparar el USB desde cero sin comandos:
+1. Descarga **`ThinkPad-T14-Gen2-USB-Creator.exe`** desde **[Releases → v1.0.0](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/latest)** (compilado automáticamente desde [`windows-usb-creator/`](windows-usb-creator/) mediante GitHub Actions, con todo el EFI y los archivos de post-instalación embebidos dentro del propio `.exe`).
+2. Conecta una memoria USB (mínimo 4 GB) y haz doble clic en **`ThinkPad-T14-Gen2-USB-Creator.exe`**.
+3. Selecciona tu USB en el desplegable y pulsa **`Preparar USB Completo Automáticamente`**.
+
+El ejecutable hace todo solo:
+- Formatea el USB en **GPT + FAT32** (`MACINSTALL`, creando partición UEFI de 16 GB FAT32 en USBs > 28 GB).
+- Extrae el **EFI OpenCore 1.0.8 + `WhateverXe 0.9.0` (Audio HDMI + Hotplug)** activando `config-install.plist` para la primera instalación.
+- Genera un **SMBIOS único (`MacBookPro16,2`)** con `macserial.exe` y valida con `ocvalidate.exe`.
+- Descarga la imagen oficial de **macOS Sequoia 15.8.x** directo de Apple (`com.apple.recovery.boot\BaseSystem.dmg`).
+- Copia la carpeta **`POST-INSTALACION-MACOS`** en el USB con **`INSTALADOR-GUI.command`** listo para terminar todo al entrar a macOS.
+
+---
+
 ## Instalador Gráfico Automático para macOS (`INSTALADOR-GUI.command`)
 
 Este repositorio incluye un **instalador gráfico nativo de macOS** (`INSTALADOR-GUI.command`, respaldado por [`tools/t14-gui-installer.js`](tools/t14-gui-installer.js) y [`tools/t14-gui-helper.sh`](tools/t14-gui-helper.sh)) escrito 100% en **Cocoa/JXA + Zsh sin dependencias externas**: funciona incluso en un macOS recién instalado sin Xcode, sin Python y sin binarios sin firmar bloqueados por Gatekeeper.

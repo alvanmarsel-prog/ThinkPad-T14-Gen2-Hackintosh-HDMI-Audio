@@ -1,0 +1,153 @@
+name: Build Windows All-in-One USB Creator (.exe)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'windows-usb-creator/**'
+      - 'EFI/**'
+      - 'post-install/**'
+      - 'tools/**'
+      - 'INSTALADOR-GUI.command'
+      - '.github/workflows/build-windows-exe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Pack embedded payload.zip (EFI + Post-Install + macOS GUI + tools)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stage = Join-Path $env:RUNNER_TEMP "t14-payload-stage"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+
+          $items = @(
+            "EFI",
+            "post-install",
+            "extras",
+            "tools",
+            "INSTALADOR-GUI.command",
+            "POST-INSTALACION-AUTO.command",
+            "TERMINAR-CONFIGURACION.command",
+            "OPTIMIZAR-1-A-5.command",
+            "README.md"
+          )
+          foreach ($item in $items) {
+            if (Test-Path $item) {
+              Copy-Item -Recurse -Force $item (Join-Path $stage $item)
+            }
+          }
+
+          $zipPath = Join-Path (Resolve-Path "windows-usb-creator").Path "payload.zip"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $stage,
+            $zipPath,
+            [System.IO.Compression.CompressionLevel]::Optimal,
+            $false
+          )
+
+          $sizeMB = [math]::Round((Get-Item $zipPath).Length / 1MB, 2)
+          Write-Host "payload.zip created successfully: $sizeMB MB"
+
+      - name: Build single-file ThinkPad-T14-Gen2-USB-Creator.exe (.NET 4.8)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet build windows-usb-creator/ThinkPadT14UsbCreator.csproj -c Release -v minimal
+
+          $exe = "windows-usb-creator/bin/Release/net48/ThinkPad-T14-Gen2-USB-Creator.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Executable not found at $exe"
+          }
+          $sizeMB = [math]::Round((Get-Item $exe).Length / 1MB, 2)
+          Write-Host "Built $exe ($sizeMB MB)"
+          if ($sizeMB -lt 15) {
+            throw "Executable too small ($sizeMB MB) - payload.zip may not be embedded!"
+          }
+
+          # Verify embedded payload.zip contents directly from the compiled .exe
+          Add-Type -AssemblyName System.IO.Compression
+          $asm = [System.Reflection.Assembly]::LoadFile((Resolve-Path $exe).Path)
+          $stream = $asm.GetManifestResourceStream("payload.zip")
+          if ($null -eq $stream) { throw "Embedded resource payload.zip missing!" }
+          $zip = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Read)
+          $names = $zip.Entries | ForEach-Object { $_.FullName -replace '\\','/' }
+          foreach ($req in @(
+            "EFI/OC/Kexts/WhateverXe.kext/Contents/MacOS/WhateverXe",
+            "EFI/OC/config.plist",
+            "EFI/OC/config-install.plist",
+            "INSTALADOR-GUI.command",
+            "tools/macserial.exe",
+            "tools/ocvalidate.exe",
+            "tools/t14-gui-installer.js",
+            "tools/t14-gui-helper.sh"
+          )) {
+            if ($names -notcontains $req) {
+              throw "Missing required embedded file: $req"
+            }
+          }
+          $zip.Dispose()
+          $stream.Dispose()
+          Write-Host "Verified all required files are embedded inside ThinkPad-T14-Gen2-USB-Creator.exe!"
+
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
+          "$hash  ThinkPad-T14-Gen2-USB-Creator.exe" | Out-File -Encoding ascii "SHA256SUMS.txt"
+          Get-Content "SHA256SUMS.txt"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ThinkPad-T14-Gen2-USB-Creator-Windows
+          path: |
+            windows-usb-creator/bin/Release/net48/ThinkPad-T14-Gen2-USB-Creator.exe
+            SHA256SUMS.txt
+
+      - name: Publish GitHub Release v1.0.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "windows-usb-creator/bin/Release/net48/ThinkPad-T14-Gen2-USB-Creator.exe"
+          $tag = "v1.0.0"
+          $notes = @"
+          ## ThinkPad T14 Gen 2 Intel — Creador Automático de USB macOS Sequoia 15.8.x (Todo-en-Uno para Windows)
+
+          Descarga **`ThinkPad-T14-Gen2-USB-Creator.exe`** en cualquier PC con Windows 10 o Windows 11 (sin instalar Python ni dependencias).
+
+          ### Qué hace automáticamente en 1 clic:
+          1. **Selector seguro de USB:** muestra únicamente memorias USB externas.
+          2. **Formateo automático GPT + FAT32** (crea partición UEFI de 16 GB FAT32 en USBs > 28 GB para evitar el límite de 32 GB de Windows).
+          3. **Descarga oficial de macOS Sequoia 15.8.x Recovery** desde los servidores de Apple (`com.apple.recovery.boot\BaseSystem.dmg` + `.chunklist`).
+          4. **EFI OpenCore 1.0.8 + WhateverXe 0.9.0 (Audio HDMI + Hotplug)** embebido dentro del `.exe`, activando `config-install.plist` para la primera instalación y guardando `config-acelerado.plist` para Fase 2.
+          5. **SMBIOS único (`MacBookPro16,2`)** generado automáticamente con `macserial.exe` y validado con `ocvalidate.exe`.
+          6. **Carpeta `POST-INSTALACION-MACOS`** copiada directo en el USB con `INSTALADOR-GUI.command` para terminar todo dentro de macOS sin volver a descargar nada.
+          "@
+
+          $exists = $true
+          try {
+            gh release view $tag | Out-Null
+          } catch {
+            $exists = $false
+          }
+
+          if ($exists) {
+            gh release upload $tag $exe "SHA256SUMS.txt" --clobber
+            gh release edit $tag --title "ThinkPad T14 Gen 2 — Instalador USB Todo-en-Uno (Audio HDMI + Hotplug)" --notes $notes
+          } else {
+            gh release create $tag $exe "SHA256SUMS.txt" `
+              --title "ThinkPad T14 Gen 2 — Instalador USB Todo-en-Uno (Audio HDMI + Hotplug)" `
+              --notes $notes
+          }

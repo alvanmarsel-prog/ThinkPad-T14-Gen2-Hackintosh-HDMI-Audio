@@ -2,3 +2,6 @@
 ._*
 *.bak
 reporte-diagnostico.txt
+windows-usb-creator/payload.zip
+windows-usb-creator/bin/
+windows-usb-creator/obj/
