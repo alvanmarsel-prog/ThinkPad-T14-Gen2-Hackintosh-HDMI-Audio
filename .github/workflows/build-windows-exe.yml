@@ -136,14 +136,8 @@ jobs:
           6. **Carpeta `POST-INSTALACION-MACOS`** copiada directo en el USB con `INSTALADOR-GUI.command` para terminar todo dentro de macOS sin volver a descargar nada.
           "@
 
-          $exists = $true
-          try {
-            gh release view $tag | Out-Null
-          } catch {
-            $exists = $false
-          }
-
-          if ($exists) {
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $exe "SHA256SUMS.txt" --clobber
             gh release edit $tag --title "ThinkPad T14 Gen 2 — Instalador USB Todo-en-Uno (Audio HDMI + Hotplug)" --notes $notes
           } else {
