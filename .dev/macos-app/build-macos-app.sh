@@ -48,6 +48,24 @@ if [[ "$MAKE_DMG" == "1" ]]; then
     mkdir -p "$DMG_STAGE"
     cp -R "$APP_DIR" "${DMG_STAGE}/"
     ln -s /Applications "${DMG_STAGE}/Applications"
+    cat > "${DMG_STAGE}/LEEME-PRIMERO.txt" <<'EOF'
+ThinkPad T14 Gen 2 Installer — Cómo abrir en macOS Sequoia 15
+==============================================================
+1. Arrastra "ThinkPad T14 Gen 2 Installer.app" a la carpeta Applications.
+2. Si macOS indica que no se puede verificar el desarrollador (porque fue
+   descargado desde Chrome/Safari sin certificado de pago de Apple):
+
+   Opción A (sin Terminal):
+     - Intenta abrir la app y pulsa "Listo".
+     - Abre Ajustes del Sistema -> Privacidad y seguridad -> baja al final
+       y pulsa "Abrir igualmente".
+
+   Opción B (1 comando en Terminal):
+     xattr -cr "/Applications/ThinkPad T14 Gen 2 Installer.app" && open "/Applications/ThinkPad T14 Gen 2 Installer.app"
+
+Nota: Si usaste el USB FAT32 creado con ThinkPad-T14-Gen2-USB-Creator.exe en
+Windows, la app no tiene cuarentena y abre directo sin estos pasos.
+EOF
     echo "==> Creando imagen de disco ${DMG_PATH}..."
     hdiutil create -volname "ThinkPad T14 Gen 2 Installer" \
         -srcfolder "$DMG_STAGE" \

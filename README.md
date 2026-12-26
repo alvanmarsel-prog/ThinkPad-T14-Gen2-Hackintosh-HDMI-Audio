@@ -32,10 +32,18 @@ Todo el proceso está empaquetado en **dos aplicaciones nativas** disponibles en
    - Arranca la ThinkPad con **`F12`**, elige **`MACINSTALL`** → **`macOS Base System`** e instala macOS Sequoia en tu disco interno.
 
 3. **Terminar en macOS con la app nativa (1 clic por fase):**
-   - Al entrar al escritorio de macOS por primera vez, abre el USB y ejecuta **`ThinkPad T14 Gen 2 Installer.app`** *(si macOS avisa de desarrollador no verificado: clic derecho → Abrir)*.
+   - Al entrar al escritorio de macOS por primera vez, abre el USB y ejecuta **`ThinkPad T14 Gen 2 Installer.app`** *(desde el USB FAT32 creado en Windows abre directo sin bloqueos de Gatekeeper)*.
    - **Fase 1 (modo VESA inicial):** la app la detecta sola → pulsa **`Iniciar Fase 1 Automática`** (instala `WhateverXe-Graphics 0.4.6` y activa el EFI acelerado con Audio HDMI) → **apaga por completo y vuelve a encender**.
    - **Fase 2 (ya con Metal / Iris Xe activo):** abre de nuevo **`ThinkPad T14 Gen 2 Installer.app`** → pulsa **`Iniciar Fase 2 Automática`** (instala solo lo pendiente: HiDPI 1080p, S3 Sleep puro, bloqueo anti-Tahoe, fix Bluetooth AX201, Bloq Mayús sin retraso, `t14fan`/`t14kbl` y copia el EFI definitivo al SSD interno **sin tocar Windows `EFI/Microsoft`** y conservando tu SMBIOS).
    - *(Opcional: el botón inferior **`⚙ Modo Manual / Avanzado`** permite crear USBs, cambiar perfiles OpenCore o ejecutar diagnósticos manuales).*
+
+> **Si descargaste `ThinkPad-T14-Gen2-Installer-macOS.dmg` directo desde Chrome/Safari en macOS Sequoia 15:**  
+> Al ser software libre sin certificado de pago de Apple Developer, macOS añade cuarentena al descargarlo desde el navegador. Tras arrastrar la app a `/Applications`:
+> - **Opción gráfica:** intenta abrirla → pulsa *Listo* → **Ajustes del Sistema → Privacidad y seguridad → `Abrir igualmente`**.
+> - **Opción rápida (1 línea en Terminal):**
+>   ```zsh
+>   xattr -cr "/Applications/ThinkPad T14 Gen 2 Installer.app" && open "/Applications/ThinkPad T14 Gen 2 Installer.app"
+>   ```
 
 ---
 

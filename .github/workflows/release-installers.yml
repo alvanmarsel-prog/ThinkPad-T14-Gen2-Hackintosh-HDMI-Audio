@@ -146,7 +146,7 @@ jobs:
           Aplicación nativa de Apple (`ThinkPad T14 Gen 2 Installer.app`) con todo el EFI y daemons embebidos:
           - **Modo Automático de 1 solo clic:** detecta automáticamente si vas en **Fase 1** (instala `WhateverXe-Graphics 0.4.6` + activa EFI acelerado), **Fase 2** (HiDPI, S3 Sleep puro, anti-Tahoe, Bluetooth, CapsLock, `t14fan`/`t14kbl` e instala EFI en el SSD interno protegiendo Windows `EFI/Microsoft`) o si ya está **Todo al día**.
           - Incluye **Modo Manual / Avanzado** en el botón inferior para crear USBs, elegir opciones o cambiar perfiles.
-          - *Si macOS muestra aviso de desarrollador no verificado al descargar desde el navegador: clic derecho → Abrir (o `xattr -cr "ThinkPad T14 Gen 2 Installer.app"`).*
+          - **Si descargaste el `.dmg` desde Chrome/Safari en macOS Sequoia 15:** arrastra la app a `Applications` y apruébala en *Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente*, o ejecuta en Terminal: `xattr -cr "/Applications/ThinkPad T14 Gen 2 Installer.app"`. *(Desde el USB FAT32 creado en Windows abre directo sin avisos).*
           "@
 
           gh release view $tag 2>$null | Out-Null
