@@ -72,7 +72,33 @@ Equipo de prueba: **Lenovo ThinkPad T14 Gen 2 (`20W1S55C0M`, BIOS `N34ET72W 1.72
 
 ---
 
-## Instalación paso a paso
+## Instalador Gráfico Automático para macOS (`INSTALADOR-GUI.command`)
+
+Este repositorio incluye un **instalador gráfico nativo de macOS** (`INSTALADOR-GUI.command`, respaldado por [`tools/t14-gui-installer.js`](tools/t14-gui-installer.js) y [`tools/t14-gui-helper.sh`](tools/t14-gui-helper.sh)) escrito 100% en **Cocoa/JXA + Zsh sin dependencias externas**: funciona incluso en un macOS recién instalado sin Xcode, sin Python y sin binarios sin firmar bloqueados por Gatekeeper.
+
+### ¿Cómo abrirlo?
+Haz doble clic en **`INSTALADOR-GUI.command`** (o en Terminal: `zsh INSTALADOR-GUI.command`). Si descargaste el ZIP desde el navegador y macOS bloquea el archivo por cuarentena, ejecuta antes `xattr -cr .` dentro de la carpeta.
+
+### ¿Qué automatiza el instalador GUI?
+1. **Pestaña `1. USB Instalación` (Primera instalación desde cero):**
+   - Detecta automáticamente solo discos **USB externos** (bloquea discos internos por seguridad).
+   - Copia `EFI/` activando **`config-install.plist`** (VESA + verbose, necesario antes de instalar los drivers gráficos Metal) y deja guardado `config-acelerado.plist` listo para Fase 2.
+   - Genera automáticamente un **SMBIOS único (`MacBookPro16,2`)** y lo aplica a todos los perfiles del USB.
+2. **Pestaña `2. Post-Instalación` (Fase 1 + Fase 2):**
+   - **Fase 1:** descarga e instala `WhateverXe-Graphics-0.4.6.pkg` y cambia el EFI del USB/SSD al perfil acelerado con Audio HDMI conservando tu SMBIOS.
+   - **Fase 2 (seleccionable por casillas):** HiDPI 1080p autodetectado (`DisplayResolutionEnabled`), S3 Sleep puro (`pmset`), bloqueo de descargas automáticas de macOS (protección anti-Tahoe), fix NVRAM Bluetooth AX201, Caps Lock sin retraso y compilación/instalación de `t14fan` + `t14kbl`.
+3. **Pestaña `3. SSD y Perfiles` (Arranque definitivo sin USB):**
+   - Instala o actualiza el EFI en tu **SSD interno** (o cualquier USB) eligiendo entre los 4 perfiles (`Normal + Audio HDMI`, `Máxima Batería + Audio HDMI`, `Primera Instalación`, `Rescate VESA`).
+   - **Protege Windows 10/11:** respalda tu `EFI/OC` previo, **nunca toca `EFI/Microsoft`**, conserva tu SMBIOS personal y valida `plutil` + SHA-256 de `WhateverXe.kext`.
+4. **Pestaña `4. Diagnóstico` (1 clic, sin contraseña):**
+   - Verifica Metal/Iris Xe, estado en vivo de Audio HDMI + Hotplug (`TGLHdmiDisBufReady`, `TGLHdmiHotplugLog`), GPU Recovery, kexts cargados, ventilador y energía, con botón para copiar el reporte al portapapeles.
+
+---
+
+## Instalación manual paso a paso
+
+> **¿Por qué hay dos perfiles (`config-install.plist` vs `config.plist`)?**  
+> La carpeta `EFI/` tiene los mismos kexts, drivers y SSDTs, pero durante la **primera instalación** macOS todavía no cuenta con los frameworks Metal/OpenGL de `WhateverXe-Graphics-0.4.6.pkg`, por lo que debe arrancar con `config-install.plist` (`WhateverGreen` + `-igfxvesa` + `-v`). Una vez instalado el paquete gráfico, se activa `config.plist` (`WhateverXe 0.9.0` + aceleración Metal + `-wex-tgl-hdmi-audio`).
 
 ### 1. Configurar BIOS (`F1` al encender)
 - **Config → Power → Sleep State:** `Linux` (obligatorio para S3)
