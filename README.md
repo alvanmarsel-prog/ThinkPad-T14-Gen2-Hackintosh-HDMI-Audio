@@ -96,18 +96,11 @@ Este repositorio incluye un **instalador gráfico nativo de macOS** (`INSTALADOR
 Haz doble clic en **`INSTALADOR-GUI.command`** (o en Terminal: `zsh INSTALADOR-GUI.command`). Si descargaste el ZIP desde el navegador y macOS bloquea el archivo por cuarentena, ejecuta antes `xattr -cr .` dentro de la carpeta.
 
 ### ¿Qué automatiza el instalador GUI?
-1. **Pestaña `1. USB Instalación` (Primera instalación desde cero):**
-   - Detecta automáticamente solo discos **USB externos** (bloquea discos internos por seguridad).
-   - Copia `EFI/` activando **`config-install.plist`** (VESA + verbose, necesario antes de instalar los drivers gráficos Metal) y deja guardado `config-acelerado.plist` listo para Fase 2.
-   - Genera automáticamente un **SMBIOS único (`MacBookPro16,2`)** y lo aplica a todos los perfiles del USB.
-2. **Pestaña `2. Post-Instalación` (Fase 1 + Fase 2):**
-   - **Fase 1:** descarga e instala `WhateverXe-Graphics-0.4.6.pkg` y cambia el EFI del USB/SSD al perfil acelerado con Audio HDMI conservando tu SMBIOS.
-   - **Fase 2 (seleccionable por casillas):** HiDPI 1080p autodetectado (`DisplayResolutionEnabled`), S3 Sleep puro (`pmset`), bloqueo de descargas automáticas de macOS (protección anti-Tahoe), fix NVRAM Bluetooth AX201, Caps Lock sin retraso y compilación/instalación de `t14fan` + `t14kbl`.
-3. **Pestaña `3. SSD y Perfiles` (Arranque definitivo sin USB):**
-   - Instala o actualiza el EFI en tu **SSD interno** (o cualquier USB) eligiendo entre los 4 perfiles (`Normal + Audio HDMI`, `Máxima Batería + Audio HDMI`, `Primera Instalación`, `Rescate VESA`).
-   - **Protege Windows 10/11:** respalda tu `EFI/OC` previo, **nunca toca `EFI/Microsoft`**, conserva tu SMBIOS personal y valida `plutil` + SHA-256 de `WhateverXe.kext`.
-4. **Pestaña `4. Diagnóstico` (1 clic, sin contraseña):**
-   - Verifica Metal/Iris Xe, estado en vivo de Audio HDMI + Hotplug (`TGLHdmiDisBufReady`, `TGLHdmiHotplugLog`), GPU Recovery, kexts cargados, ventilador y energía, con botón para copiar el reporte al portapapeles.
+Al abrir **`INSTALADOR-GUI.command`**, entra directo en **Modo Automático de 1 solo clic** con detección inteligente en tiempo real (`✅ / ⏳`):
+- **Si detecta Fase 1 (recién instalado macOS en modo VESA):** el botón principal **`Iniciar Fase 1 Automática`** instala `WhateverXe-Graphics-0.4.6.pkg` y activa el EFI acelerado con Audio HDMI + Hotplug conservando tu SMBIOS, dejándolo listo para apagar y encender.
+- **Si detecta Fase 2 (ya con Metal / Iris Xe activo):** comprueba exactamente qué falta (HiDPI 1080p, S3 Sleep puro `pmset`, bloqueo anti-Tahoe, fix Bluetooth AX201, Bloq Mayús sin retraso, `t14fan` + `t14kbl` y copia del EFI definitivo al SSD interno protegiendo Windows `EFI/Microsoft` y tu SMBIOS) y el botón **`Iniciar Fase 2 Automática`** instala solo lo pendiente en un clic.
+- **Si ya está todo completo:** confirma que todo está al día y permite lanzar el diagnóstico en un clic.
+- **Botón `⚙ Modo Manual / Avanzado`:** abre las 4 pestañas manuales completas (`1. USB Instalación`, `2. Post-Instalación`, `3. SSD y Perfiles` y `4. Diagnóstico`) para quienes prefieran elegir opciones manualmente.
 
 ---
 

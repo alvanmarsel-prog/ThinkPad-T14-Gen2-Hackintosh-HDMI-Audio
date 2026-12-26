@@ -444,6 +444,15 @@ cmd_install_efi() {
     fi
 
     unmount_if_needed "$dev" "$MOUNT_WAS_MOUNTED"
+
+    # Si se instaló en un EFI interno con perfil acelerado, registrar SHA-256 para autodetección
+    local parent_d="${dev%s*}"
+    if [[ "$profile" == "normal" || "$profile" == "battery" ]] && \
+       diskutil info "/dev/${parent_d}" 2>/dev/null | grep -qE "Device Location:[[:space:]]+Internal"; then
+        mkdir -p "/Library/Application Support/ThinkPadT14Hackintosh" 2>/dev/null || true
+        echo "$dst_sha" > "/Library/Application Support/ThinkPadT14Hackintosh/ssd-efi-sha256" 2>/dev/null || true
+    fi
+
     echo ""
     log_ok "¡EFI INSTALADO CORRECTAMENTE EN /dev/${dev}!"
     echo "Perfil activo: ${profile_name}. Reinicia tu ThinkPad para aplicar los cambios."
@@ -635,6 +644,288 @@ cmd_diagnostics() {
     echo "================================================================"
 }
 
+# ------------------------------------------------------------------------------
+#  8. AUTO-DETECT — Detecta fase actual y estado exacto de cada componente (sin sudo)
+# ------------------------------------------------------------------------------
+find_internal_efi_dev() {
+    local devs dev parent_disk parent_info
+    devs="$(diskutil list | awk '/EFI/{print $NF}' | grep -E '^disk[0-9]+s[0-9]+$' | sort -u || true)"
+    for dev in ${(f)devs}; do
+        [[ -n "$dev" ]] || continue
+        parent_disk="${dev%s*}"
+        parent_info="$(diskutil info "/dev/${parent_disk}" 2>/dev/null || true)"
+        if echo "$parent_info" | grep -qE "Device Location:[[:space:]]+Internal"; then
+            echo "$dev"
+            return 0
+        fi
+    done
+    echo ""
+}
+
+find_first_usb_dev() {
+    cmd_list_disks usb | head -n 1 | cut -d'|' -f1
+}
+
+cmd_auto_detect() {
+    local cuser chome os_ver os_build model
+    cuser="$(console_user)"
+    chome="$(console_home)"
+    os_ver="$(sw_vers -productVersion 2>/dev/null || echo 'macOS')"
+    os_build="$(sw_vers -buildVersion 2>/dev/null || echo '')"
+    model="$(sysctl -n hw.model 2>/dev/null || echo 'Desconocido')"
+
+    local km_out sp_disp sp_aud io_out pm_out
+    km_out="$(kmutil showloaded 2>/dev/null || true)"
+    sp_disp="$(system_profiler SPDisplaysDataType 2>/dev/null || true)"
+    sp_aud="$(system_profiler SPAudioDataType 2>/dev/null || true)"
+    io_out="$(ioreg -l -w0 2>/dev/null || true)"
+    pm_out="$(pmset -g custom 2>/dev/null || true)"
+
+    local chk_accel=0 chk_hdmi=0 chk_hidpi=0 chk_pmset=0 chk_antiupd=0 chk_bt=0 chk_caps=0 chk_daemons=0 chk_ssd=0
+    local expected_sha=""
+    if [[ -f "${EFI_SRC}/OC/Kexts/WhateverXe.kext/Contents/MacOS/WhateverXe" ]]; then
+        expected_sha="$(shasum -a 256 "${EFI_SRC}/OC/Kexts/WhateverXe.kext/Contents/MacOS/WhateverXe" | awk '{print $1}')"
+    fi
+
+    # 1. Aceleración gráfica Metal + WhateverXe
+    if [[ "$km_out" == *"WhateverXe"* && "$sp_disp" == *"Metal"* ]]; then
+        chk_accel=1
+    fi
+
+    # 2. Audio HDMI + Hotplug activo
+    if [[ "$io_out" == *'"TGLHdmiDisBufReady" = Yes'* ]]; then
+        chk_hdmi=1
+    fi
+
+    # 3. HiDPI 1080p + DisplayResolutionEnabled
+    local hidpi_disp
+    hidpi_disp="$(defaults read /Library/Preferences/com.apple.windowserver DisplayResolutionEnabled 2>/dev/null || echo 0)"
+    if ls /Library/Displays/Contents/Resources/Overrides/DisplayVendorID-* >/dev/null 2>&1 && [[ "$hidpi_disp" == "1" ]]; then
+        chk_hidpi=1
+    fi
+
+    # 4. S3 Sleep puro (hibernatemode 0 y standby 0)
+    if echo "$pm_out" | grep -qE "hibernatemode[[:space:]]+0" && echo "$pm_out" | grep -qE "standby[[:space:]]+0"; then
+        chk_pmset=1
+    fi
+
+    # 5. Protección anti-actualizaciones automáticas
+    local au1 au2
+    au1="$(defaults read /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload 2>/dev/null || echo 1)"
+    au2="$(defaults read /Library/Preferences/com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates 2>/dev/null || echo 1)"
+    if [[ "$au1" == "0" && "$au2" == "0" ]]; then
+        chk_antiupd=1
+    fi
+
+    # 6. Fix Bluetooth NVRAM
+    if nvram bluetoothExternalDongleFailed 2>/dev/null | grep -q "%00"; then
+        chk_bt=1
+    fi
+
+    # 7. Caps Lock sin retraso
+    if [[ -f "${chome}/Library/LaunchAgents/local.capslock-nodelay.plist" ]]; then
+        chk_caps=1
+    fi
+
+    # 8. Daemons t14fan + t14kbl
+    if [[ -x /usr/local/bin/t14fan && -x /usr/local/bin/t14kbl ]]; then
+        chk_daemons=1
+    fi
+
+    # 9. EFI en SSD interno actualizado
+    local marker_file="/Library/Application Support/ThinkPadT14Hackintosh/ssd-efi-sha256"
+    local usb_dev int_efi
+    usb_dev="$(find_first_usb_dev || true)"
+    int_efi="$(find_internal_efi_dev || true)"
+
+    if [[ -f "$marker_file" && -n "$expected_sha" && "$(cat "$marker_file" 2>/dev/null)" == "$expected_sha" ]]; then
+        chk_ssd=1
+    elif (( chk_accel == 1 && chk_hdmi == 1 )) && [[ -z "$usb_dev" ]]; then
+        # Arrancó con Metal + Audio HDMI sin ningún USB conectado -> el SSD interno ya tiene el EFI correcto
+        chk_ssd=1
+    fi
+
+    # Calcular fase y lista de pendientes
+    local phase="READY"
+    local phase_title="TODO INSTALADO Y VERIFICADO"
+    local phase_desc="Tu ThinkPad T14 Gen 2 tiene aceleración Metal, Audio HDMI + Hotplug y todas las optimizaciones al día."
+    local button_label="✓ Todo al día — Ejecutar Diagnóstico Completo"
+    local pending_list=()
+
+    if (( chk_accel == 0 )); then
+        phase="PHASE1"
+        phase_title="FASE 1 DETECTADA — Activar Aceleración Metal + Audio HDMI"
+        phase_desc="macOS está arrancado en modo VESA sin aceleración. Un clic instalará WhateverXe-Graphics 0.4.6 y activará el EFI acelerado con Audio HDMI + Hotplug."
+        button_label="▶ Iniciar Fase 1 Automática (Gráficos + EFI Acelerado)"
+        pending_list+=("Instalar WhateverXe-Graphics 0.4.6" "Activar EFI acelerado + Audio HDMI")
+    else
+        (( chk_hidpi == 0 )) && pending_list+=("HiDPI 1080p")
+        (( chk_pmset == 0 )) && pending_list+=("S3 Sleep puro")
+        (( chk_antiupd == 0 )) && pending_list+=("Bloqueo anti-Tahoe")
+        (( chk_bt == 0 )) && pending_list+=("Fix Bluetooth AX201")
+        (( chk_caps == 0 )) && pending_list+=("Bloq Mayús sin retraso")
+        (( chk_daemons == 0 )) && pending_list+=("Ventilador t14fan + Teclado t14kbl")
+        if (( chk_ssd == 0 )) && [[ -n "$int_efi" ]]; then
+            pending_list+=("Instalar EFI definitivo en SSD interno (/dev/${int_efi})")
+        fi
+
+        if (( ${#pending_list[@]} > 0 )); then
+            phase="PHASE2"
+            if (( ${#pending_list[@]} == 1 )); then
+                phase_title="FASE 2 DETECTADA — Falta 1 ajuste por completar"
+                button_label="▶ Iniciar Fase 2 Automática (Instalar 1 pendiente)"
+            else
+                phase_title="FASE 2 DETECTADA — Faltan ${#pending_list[@]} ajustes por completar"
+                button_label="▶ Iniciar Fase 2 Automática (Instalar ${#pending_list[@]} pendientes)"
+            fi
+            phase_desc="Ya tienes aceleración Metal activa. Un solo clic instalará automáticamente todo lo que falta y dejará el SSD interno listo sin tocar Windows."
+        fi
+    fi
+
+    local hdmi_txt="Inactivo"
+    if (( chk_hdmi == 1 )); then
+        if [[ "$sp_aud" == *"HDMI"* ]]; then
+            hdmi_txt="Activo + Hotplug (cable HDMI conectado)"
+        else
+            hdmi_txt="Activo + Hotplug listo"
+        fi
+    fi
+
+    echo "OS_VER=${os_ver} (${os_build})"
+    echo "MODEL=${model}"
+    echo "PHASE=${phase}"
+    echo "PHASE_TITLE=${phase_title}"
+    echo "PHASE_DESC=${phase_desc}"
+    echo "BUTTON_LABEL=${button_label}"
+    echo "PENDING_COUNT=${#pending_list[@]}"
+    echo "PENDING_TEXT=${(j:, :)pending_list}"
+    echo "CHK_ACCEL=${chk_accel}"
+    echo "CHK_HDMI=${chk_hdmi}"
+    echo "HDMI_TEXT=${hdmi_txt}"
+    echo "CHK_HIDPI=${chk_hidpi}"
+    echo "CHK_PMSET=${chk_pmset}"
+    echo "CHK_ANTIUPD=${chk_antiupd}"
+    echo "CHK_BT=${chk_bt}"
+    echo "CHK_CAPS=${chk_caps}"
+    echo "CHK_DAEMONS=${chk_daemons}"
+    echo "CHK_SSD=${chk_ssd}"
+    echo "INTERNAL_EFI=${int_efi}"
+    echo "USB_DEV=${usb_dev}"
+}
+
+# ------------------------------------------------------------------------------
+#  9. AUTO-PHASE1 — Ejecuta toda la Fase 1 automáticamente en 1 clic (root)
+# ------------------------------------------------------------------------------
+cmd_auto_phase1() {
+    log_info "=== INICIANDO FASE 1 AUTOMÁTICA ==="
+    cmd_install_wex_graphics
+
+    local target_dev=""
+    target_dev="$(find_first_usb_dev || true)"
+    if [[ -z "$target_dev" ]]; then
+        target_dev="$(find_internal_efi_dev || true)"
+    fi
+
+    if [[ -n "$target_dev" ]]; then
+        log_info "Activando EFI acelerado (Iris Xe + Audio HDMI + Hotplug) en /dev/${target_dev}..."
+        cmd_install_efi "$target_dev" "normal" "1"
+    else
+        log_warn "No se encontró automáticamente un USB o EFI interno para cambiar config.plist."
+        log_warn "Usa el Modo Manual -> '3. SSD y Perfiles' para activar el perfil Normal."
+    fi
+
+    echo ""
+    log_ok "=== FASE 1 COMPLETADA ==="
+    echo "SIGUIENTE PASO OBLIGATORIO:"
+    echo "  1. APAGA tu ThinkPad por completo (Menú Apple -> Apagar)."
+    echo "  2. Vuelve a encender: ya entrarás con aceleración Metal 2 y Audio HDMI."
+    echo "  3. Abre de nuevo INSTALADOR-GUI.command y pulsa 'Iniciar Fase 2 Automática'."
+}
+
+# ------------------------------------------------------------------------------
+#  10. AUTO-PHASE2 — Ejecuta SOLO lo pendiente de Fase 2 + SSD interno (root)
+# ------------------------------------------------------------------------------
+cmd_auto_phase2() {
+    log_info "=== INICIANDO FASE 2 AUTOMÁTICA ==="
+    local det_out k v
+    det_out="$(cmd_auto_detect)"
+
+    local chk_hidpi=1 chk_pmset=1 chk_antiupd=1 chk_bt=1 chk_caps=1 chk_daemons=1 chk_ssd=1 int_efi="" usb_dev=""
+    while IFS='=' read -r k v; do
+        case "$k" in
+            CHK_HIDPI)    chk_hidpi="$v" ;;
+            CHK_PMSET)    chk_pmset="$v" ;;
+            CHK_ANTIUPD)  chk_antiupd="$v" ;;
+            CHK_BT)       chk_bt="$v" ;;
+            CHK_CAPS)     chk_caps="$v" ;;
+            CHK_DAEMONS)  chk_daemons="$v" ;;
+            CHK_SSD)      chk_ssd="$v" ;;
+            INTERNAL_EFI) int_efi="$v" ;;
+            USB_DEV)      usb_dev="$v" ;;
+        esac
+    done <<< "$det_out"
+
+    local tasks=()
+    [[ "$chk_hidpi" == "0" ]] && tasks+=("hidpi")
+    [[ "$chk_pmset" == "0" ]] && tasks+=("pmset")
+    [[ "$chk_antiupd" == "0" ]] && tasks+=("antiupdate")
+    [[ "$chk_bt" == "0" ]] && tasks+=("bluetooth")
+    [[ "$chk_caps" == "0" ]] && tasks+=("capslock")
+    [[ "$chk_daemons" == "0" ]] && tasks+=("daemons")
+
+    if (( ${#tasks[@]} > 0 )); then
+        log_info "Aplicando módulos pendientes de macOS: ${(j:, :)tasks}"
+        cmd_apply_postinstall "${(j:,:)tasks}"
+    else
+        log_ok "Todos los ajustes de macOS ya estaban aplicados."
+    fi
+
+    # Instalar/actualizar EFI en SSD interno si falta (preservando Windows y SMBIOS!)
+    if [[ "$chk_ssd" == "0" && -n "$int_efi" ]]; then
+        log_info "Instalando EFI definitivo (OpenCore 1.0.8 + WhateverXe 0.9.0 Audio HDMI) en SSD interno (/dev/${int_efi})..."
+
+        # Si el USB tiene un SMBIOS válido y el SSD aún no tiene OC, rescatar el SMBIOS del USB primero
+        local usb_ser="" usb_mlb="" usb_uuid="" usb_rom=""
+        if [[ -n "$usb_dev" ]]; then
+            if mount_target_dev "$usb_dev" 2>/dev/null; then
+                if [[ -f "${MOUNT_PATH}/EFI/OC/config.plist" ]] && extract_smbios_from_plist "${MOUNT_PATH}/EFI/OC/config.plist"; then
+                    usb_ser="$SAVED_SERIAL"; usb_mlb="$SAVED_MLB"; usb_uuid="$SAVED_UUID"; usb_rom="$SAVED_ROM_HEX"
+                    log_info "SMBIOS detectado en USB (/dev/${usb_dev}): ${usb_ser}"
+                fi
+                unmount_if_needed "$usb_dev" "$MOUNT_WAS_MOUNTED"
+            fi
+        fi
+
+        cmd_install_efi "$int_efi" "normal" "1"
+
+        # Si el SSD recibió un SMBIOS recién generado pero había uno válido en el USB, unificar al del USB
+        if [[ -n "$usb_ser" ]]; then
+            if mount_target_dev "$int_efi" 2>/dev/null; then
+                local cfg
+                for cfg in config.plist config-install.plist config-max-battery.plist config-safe-vesa.plist; do
+                    apply_smbios_to_plist "${MOUNT_PATH}/EFI/OC/${cfg}" "$usb_ser" "$usb_mlb" "$usb_uuid" "$usb_rom"
+                done
+                plutil -lint "${MOUNT_PATH}/EFI/OC/config.plist" >/dev/null
+                log_ok "SMBIOS del USB (${usb_ser}) sincronizado en el SSD interno."
+                unmount_if_needed "$int_efi" "$MOUNT_WAS_MOUNTED"
+            fi
+        fi
+
+        # Guardar marca de verificación SHA-256 para que el detector sepa que el SSD ya está al día
+        local wex_sha
+        wex_sha="$(shasum -a 256 "${EFI_SRC}/OC/Kexts/WhateverXe.kext/Contents/MacOS/WhateverXe" | awk '{print $1}')"
+        mkdir -p "/Library/Application Support/ThinkPadT14Hackintosh"
+        echo "$wex_sha" > "/Library/Application Support/ThinkPadT14Hackintosh/ssd-efi-sha256"
+        log_ok "SSD interno marcado como actualizado (WhateverXe SHA-256: ${wex_sha:0:12}...)."
+    else
+        log_ok "El EFI del SSD interno ya estaba actualizado."
+    fi
+
+    echo ""
+    log_ok "=== FASE 2 COMPLETADA ==="
+    echo "Tu ThinkPad T14 Gen 2 está configurada al 100%. Ya puedes desconectar el USB y reiniciar desde el SSD interno."
+}
+
 case "${1:-}" in
     status)               cmd_status ;;
     list-disks)           cmd_list_disks "${2:-all}" ;;
@@ -643,8 +934,11 @@ case "${1:-}" in
     install-efi)          cmd_install_efi "${2:-}" "${3:-normal}" "${4:-1}" ;;
     apply-postinstall)    cmd_apply_postinstall "${2:-}" ;;
     diagnostics)          cmd_diagnostics ;;
+    auto-detect)          cmd_auto_detect ;;
+    auto-phase1)          cmd_auto_phase1 ;;
+    auto-phase2)          cmd_auto_phase2 ;;
     *)
-        echo "Uso: $0 {status|list-disks|prepare-usb|install-wex-graphics|install-efi|apply-postinstall|diagnostics}"
+        echo "Uso: $0 {status|list-disks|prepare-usb|install-wex-graphics|install-efi|apply-postinstall|diagnostics|auto-detect|auto-phase1|auto-phase2}"
         exit 1
         ;;
 esac
