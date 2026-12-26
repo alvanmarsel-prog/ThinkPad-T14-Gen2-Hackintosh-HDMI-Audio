@@ -1,0 +1,223 @@
+diff --git a/WhateverXe/kern_tgl_recovery.hpp b/WhateverXe/kern_tgl_recovery.hpp
+index 5c74604..ba37b6b 100644
+--- a/WhateverXe/kern_tgl_recovery.hpp
++++ b/WhateverXe/kern_tgl_recovery.hpp
+@@ -52,12 +52,18 @@ inline Result resetAndResume(void *channel,const StampOps &stamp) {
+ 		void *events=field<void *>(owner,0x380);
+ 		using IncrementStamp=void (*)(void *,int);
+ 		field<IncrementStamp>(field<void *>(events,0),0x1D8)(events,field<int>(affected,0x20));
++		const uint32_t targetBefore=field<uint32_t>(affected,0x178);
+ 		stamp.submit(affected);
+ 		result.targetStamp=field<uint32_t>(affected,0x178);
+-		// Donor sleepForStamp returns true for timeout, false if stamp reached.
+-		const bool timedOut=stamp.wait(ring,&result.observedStamp,result.targetStamp,1000000);
+-		result.stamp=timedOut ? StampStatus::TimedOut : StampStatus::Complete;
+-		if (timedOut) ++field<uint32_t>(affected,0x17C);
++		if (result.targetStamp==targetBefore) {
++			result.stamp=StampStatus::NotRun;
++			++field<uint32_t>(affected,0x17C);
++		} else {
++			// Donor sleepForStamp returns true for timeout, false if stamp reached.
++			const bool timedOut=stamp.wait(ring,&result.observedStamp,result.targetStamp,1000000);
++			result.stamp=timedOut ? StampStatus::TimedOut : StampStatus::Complete;
++			if (timedOut) ++field<uint32_t>(affected,0x17C);
++		}
+ 		result.failuresAfter=field<uint32_t>(affected,0x17C);
+ 	}
+ 	return result;
+diff --git a/WhateverXe/kern_xe.cpp b/WhateverXe/kern_xe.cpp
+index 89122ec..4cf2716 100644
+--- a/WhateverXe/kern_xe.cpp
++++ b/WhateverXe/kern_xe.cpp
+@@ -382,6 +382,177 @@ bool tglRecoverySerialize(void *,void *,OSSerialize *serializer) {
+ }
+ }
+ 
++
++namespace {
++// Gen12 Render Reset Domain Recovery (RCS <-> CCS + RCU_MODE 0x14800):
++// GDRST bit 1 (GEN11_GRDOM_RENDER) resets both RCS and CCS and clears RCU_MODE (0x14800) bit 0.
++// Apple's IGHardwareRingBuffer::resetGraphicsEngine only restores/replays the engine that hung
++// and never re-enables RCU_MODE bit 0 (CCS enable), leaving compute channels dead after a reset.
++// Disable at boot with -wex-no-gpurec. Inspect counters via: ioreg -l -w0 | grep TGLGpuRec
++mach_vm_address_t tglRecOrgRge = 0, tglRecSfw = 0, tglRecGetDef = 0, tglRecS5Proc = 0, tglRecOrgS5Proc = 0;
++mach_vm_address_t tglRecList[2] = {0, 0};
++bool tglRecOn = false, tglRecExOn = false;
++uint32_t tglRecGood[2][64] {};
++bool tglRecGoodOk[2] = {false, false};
++const uint32_t tglRecExRegs[5] = {0x14800, 0xce90, 0x1a4d0, 0x1a0a8, 0x1a098};
++const bool tglRecExMasked[5] = {true, true, false, false, false};
++uint32_t tglRecExSnap[5] {}, tglRecExGood[5] {};
++bool tglRecExSnapOk = false, tglRecExGoodOk = false;
++void *volatile tglRecPendAcc = nullptr;
++volatile uint8_t *volatile tglRecPendMmio = nullptr;
++volatile uint32_t tglRecResets = 0, tglRecSibRestores = 0, tglRecSibReplays = 0, tglRecExFixCount = 0, tglRecLastRcu = 0xffffffffu;
++
++inline uint32_t tglRecRd(volatile uint8_t *mmio, uint32_t r) { return *reinterpret_cast<volatile uint32_t *>(mmio + r); }
++inline void tglRecWr(volatile uint8_t *mmio, uint32_t r, uint32_t v) { *reinterpret_cast<volatile uint32_t *>(mmio + r) = v; }
++inline bool tglRecGetList(int i, uint64_t &n, uint8_t *&d) {
++	auto *v = reinterpret_cast<uint8_t *>(tglRecList[i]);
++	if (!v) return false;
++	n = *reinterpret_cast<uint64_t *>(v);
++	d = *reinterpret_cast<uint8_t **>(v + 0x10);
++	return d && n > 0 && n <= 64 && *reinterpret_cast<uint32_t *>(d) == (i == 0 ? 0x2080u : 0x1a080u);
++}
++inline uint32_t tglRecReg(uint8_t *d, uint64_t i) { return *reinterpret_cast<uint32_t *>(d + i * 0x24); }
++inline bool tglRecMasked(uint8_t *d, uint64_t i) { return d[i * 0x24 + 8] != 0; }
++void tglRecWriteList(void *acc, volatile uint8_t *mmio, uint8_t *d, uint64_t n, const uint32_t *src) {
++	auto getDef = reinterpret_cast<uint32_t (*)(void *, uint32_t)>(tglRecGetDef);
++	for (uint64_t i = 0; i < n; i++) {
++		uint32_t reg = tglRecReg(d, i), v = getDef(acc, reg);
++		if (!v) v = src[i];
++		if (tglRecMasked(d, i)) v |= 0xffff0000u;
++		tglRecWr(mmio, reg, v);
++	}
++	(void)tglRecRd(mmio, tglRecReg(d, 0));
++}
++inline uint32_t tglRecCcsOn(void *acc) {
++	return static_cast<uint32_t>((*reinterpret_cast<uint64_t *>(static_cast<uint8_t *>(acc) + 0x1190) >> 33) & 1);
++}
++void tglRecExSnapshot(void *acc, volatile uint8_t *mmio) {
++	uint32_t v[5];
++	for (int i = 0; i < 5; i++) v[i] = tglRecRd(mmio, tglRecExRegs[i]);
++	tglRecExSnapOk = (v[0] & 1) == tglRecCcsOn(acc);
++	if (tglRecExSnapOk) {
++		for (int i = 0; i < 5; i++) tglRecExSnap[i] = tglRecExGood[i] = v[i];
++		tglRecExGoodOk = true;
++	}
++}
++uint32_t tglRecExFix(void *acc, volatile uint8_t *mmio) {
++	if (!tglRecExOn || !acc || !mmio) return 0;
++	uint32_t did = 0, on = tglRecCcsOn(acc), rcu = tglRecRd(mmio, tglRecExRegs[0]);
++	tglRecLastRcu = rcu;
++	if ((rcu & 1) != on) { tglRecWr(mmio, tglRecExRegs[0], 0x10000u | on); did |= 1; }
++	const uint32_t *src = tglRecExSnapOk ? tglRecExSnap : (tglRecExGoodOk ? tglRecExGood : nullptr);
++	if (src) for (int i = 1; i < 5; i++) {
++		if (i == 2 && !on) continue;
++		uint32_t cur = tglRecRd(mmio, tglRecExRegs[i]);
++		if (tglRecExMasked[i] ? ((cur & 0xffff) == (src[i] & 0xffff)) : (cur == src[i])) continue;
++		tglRecWr(mmio, tglRecExRegs[i], tglRecExMasked[i] ? (0xffff0000u | (src[i] & 0xffff)) : src[i]);
++		did |= 1u << i;
++	}
++	if (did) { (void)tglRecRd(mmio, tglRecExRegs[0]); __sync_fetch_and_add(&tglRecExFixCount, 1); }
++	return did;
++}
++void wrapTGLRecSchedProc(void *sched, uint32_t type, void *ctx) {
++	if (tglRecPendAcc && tglRecPendMmio) tglRecExFix(tglRecPendAcc, tglRecPendMmio);
++	FunctionCast(wrapTGLRecSchedProc, tglRecOrgS5Proc)(sched, type, ctx);
++}
++bool wrapTGLRecResetGraphicsEngine(void *ring, void *ctx) {
++	auto orig = FunctionCast(wrapTGLRecResetGraphicsEngine, tglRecOrgRge);
++	auto *r = static_cast<uint8_t *>(ring);
++	if (!tglRecOn || !r) return orig(ring, ctx);
++	auto *acc = *reinterpret_cast<uint8_t **>(r + 0x10);
++	auto *mmio = *reinterpret_cast<volatile uint8_t **>(r + 0x50);
++	uint32_t mask = *reinterpret_cast<uint32_t *>(r + 0x70);
++	mach_vm_address_t ownList = *reinterpret_cast<mach_vm_address_t *>(r + 0x78);
++	uint8_t type = r[0x40];
++	int own = ownList == tglRecList[0] ? 0 : ownList == tglRecList[1] ? 1 : -1;
++	if (!acc || !mmio || !(mask & 2) || own < 0 || type != static_cast<uint8_t>(own)) return orig(ring, ctx);
++	int sib = 1 - own;
++	uint64_t sn = 0, on = 0; uint8_t *sd = nullptr, *od = nullptr;
++	if (!tglRecGetList(sib, sn, sd) || !tglRecGetList(own, on, od)) return orig(ring, ctx);
++	auto sfw = reinterpret_cast<void (*)(void *, bool, uint32_t)>(tglRecSfw);
++	sfw(acc, true, 7);
++	uint32_t snap[64], osnap[64];
++	for (uint64_t i = 0; i < sn; i++) snap[i] = tglRecRd(mmio, tglRecReg(sd, i));
++	for (uint64_t i = 0; i < on; i++) osnap[i] = tglRecRd(mmio, tglRecReg(od, i));
++	if (snap[0]) { for (uint64_t i = 0; i < sn; i++) tglRecGood[sib][i] = snap[i]; tglRecGoodOk[sib] = true; }
++	if (osnap[0]) { for (uint64_t i = 0; i < on; i++) tglRecGood[own][i] = osnap[i]; tglRecGoodOk[own] = true; }
++	auto *eng = *reinterpret_cast<uint8_t **>(r + 0x8b8 + static_cast<uint64_t>(type) * 8);
++	bool kick = eng && (*reinterpret_cast<uint32_t *>(eng + 0xa4) & 0xc);
++	tglRecExSnapshot(acc, mmio);
++	tglRecPendAcc = acc; tglRecPendMmio = mmio;
++	bool ret = orig(ring, ctx);
++	tglRecPendAcc = nullptr; tglRecPendMmio = nullptr;
++	tglRecExFix(acc, mmio);
++	uint32_t sibHws = tglRecRd(mmio, tglRecReg(sd, 0));
++	bool lost = snap[0] ? (sibHws == 0) : true;
++	bool gdrst = !kick || (snap[0] && sibHws == 0);
++	__sync_fetch_and_add(&tglRecResets, 1);
++	if (ret && gdrst && lost) {
++		const uint32_t *src = snap[0] ? snap : (tglRecGoodOk[sib] ? tglRecGood[sib] : snap);
++		tglRecWriteList(acc, mmio, sd, sn, src);
++		__sync_fetch_and_add(&tglRecSibRestores, 1);
++		if (tglRecRd(mmio, tglRecReg(od, 0)) == 0 && tglRecGoodOk[own])
++			tglRecWriteList(acc, mmio, od, on, tglRecGood[own]);
++		auto *sched = *reinterpret_cast<uint8_t **>(acc + 0x1250);
++		auto *vt = sched ? *reinterpret_cast<mach_vm_address_t **>(sched) : nullptr;
++		auto *cs = sched ? *reinterpret_cast<uint8_t **>(sched + 0xca0 + static_cast<uint64_t>(sib) * 8) : nullptr;
++		auto *desc = cs ? *reinterpret_cast<uint8_t **>(cs + 0x28) : nullptr;
++		if (vt && vt[0x190 / 8] == tglRecS5Proc && desc && desc[0] == static_cast<uint8_t>(sib)) {
++			reinterpret_cast<void (*)(void *, uint32_t, void *)>(tglRecS5Proc)(sched, static_cast<uint32_t>(sib), nullptr);
++			__sync_fetch_and_add(&tglRecSibReplays, 1);
++		}
++	}
++	sfw(acc, false, 7);
++	auto root = IORegistryEntry::getRegistryRoot();
++	root->setProperty("TGLGpuRecResets", tglRecResets, 32);
++	root->setProperty("TGLGpuRecSibRestores", tglRecSibRestores, 32);
++	root->setProperty("TGLGpuRecSibReplays", tglRecSibReplays, 32);
++	root->setProperty("TGLGpuRecExFix", tglRecExFixCount, 32);
++	root->setProperty("TGLGpuRecLastRCU", tglRecLastRcu, 32);
++	return ret;
++}
++void installTGLRenderDomainRecovery(KernelPatcher &patcher, size_t index, mach_vm_address_t address, size_t size) {
++	if (checkKernelArgument("-wex-no-gpurec")) {
++		IORegistryEntry::getRegistryRoot()->setProperty("TGLGpuRecReady", false);
++		return;
++	}
++	auto rge = patcher.solveSymbol<mach_vm_address_t>(index, "__ZN20IGHardwareRingBuffer19resetGraphicsEngineEP17IGHardwareContext", address, size); patcher.clearError();
++	tglRecSfw = patcher.solveSymbol<mach_vm_address_t>(index, "__ZN16IntelAccelerator13SafeForceWakeEbj", address, size); patcher.clearError();
++	tglRecGetDef = patcher.solveSymbol<mach_vm_address_t>(index, "__ZN16IntelAccelerator20getDefaultResetValueEj", address, size); patcher.clearError();
++	tglRecS5Proc = patcher.solveSymbol<mach_vm_address_t>(index, "__ZN12IGScheduler515processGPUResetE10IGHwCsTypeP17IGHardwareContext", address, size); patcher.clearError();
++	tglRecList[0] = patcher.solveSymbol<mach_vm_address_t>(index, "_rcsResetRegisters", address, size); patcher.clearError();
++	tglRecList[1] = patcher.solveSymbol<mach_vm_address_t>(index, "_ccsResetRegisters", address, size); patcher.clearError();
++	auto imr = patcher.solveSymbol<mach_vm_address_t>(index, "__ZN16IntelAccelerator17initModeRegistersEv", address, size); patcher.clearError();
++	auto has = [](mach_vm_address_t f, size_t len, const uint8_t *p, size_t n) {
++		if (!f) return false;
++		auto *b = reinterpret_cast<const uint8_t *>(f);
++		for (size_t i = 0x10; i + n <= len; i++) if (!memcmp(b + i, p, n)) return true;
++		return false;
++	};
++	static const uint8_t sGdrst[] = {0xc7, 0x80, 0x08, 0x4a, 0x00, 0x00, 0x04, 0x00, 0x04, 0x00, 0x41, 0x8b, 0x4c, 0x24, 0x70, 0x89, 0x88, 0x1c, 0x94, 0x00, 0x00};
++	static const uint8_t sProc[]  = {0x41, 0x0f, 0xb6, 0x74, 0x24, 0x40, 0x48, 0x8b, 0x07, 0x48, 0x8b, 0x55, 0xd0, 0xff, 0x90, 0x90, 0x01, 0x00, 0x00};
++	static const uint8_t sS5[]    = {0x89, 0xf0, 0x48, 0x8b, 0xbc, 0xc7, 0xa0, 0x0c, 0x00, 0x00};
++	static const uint8_t sRcu[]   = {0xb9, 0xfe, 0xff, 0xfe, 0xff, 0x23, 0x88, 0x00, 0x48, 0x01, 0x00, 0x48, 0x8b, 0x97, 0x90, 0x11, 0x00, 0x00,
++	                                 0x48, 0xc1, 0xea, 0x21, 0x83, 0xe2, 0x01, 0x8d, 0x8c, 0x11, 0x00, 0x00, 0x01, 0x00, 0x89, 0x88, 0x00, 0x48, 0x01, 0x00};
++	bool ok = rge && tglRecSfw && tglRecGetDef && tglRecS5Proc && tglRecList[0] && tglRecList[1] &&
++		has(rge, 0x320, sGdrst, sizeof(sGdrst)) && has(rge, 0x320, sProc, sizeof(sProc)) &&
++		!memcmp(reinterpret_cast<const uint8_t *>(tglRecS5Proc) + 4, sS5, sizeof(sS5));
++	if (ok) {
++		KernelPatcher::RouteRequest r1[] {{"__ZN20IGHardwareRingBuffer19resetGraphicsEngineEP17IGHardwareContext", wrapTGLRecResetGraphicsEngine, tglRecOrgRge}};
++		tglRecOn = patcher.routeMultiple(index, r1, arrsize(r1), address, size);
++		patcher.clearError();
++		if (tglRecOn && has(imr, 0x120, sRcu, sizeof(sRcu))) {
++			KernelPatcher::RouteRequest r2[] {{"__ZN12IGScheduler515processGPUResetE10IGHwCsTypeP17IGHardwareContext", wrapTGLRecSchedProc, tglRecOrgS5Proc}};
++			tglRecExOn = patcher.routeMultiple(index, r2, arrsize(r2), address, size) && tglRecOrgS5Proc != 0;
++			patcher.clearError();
++		}
++	}
++	auto root = IORegistryEntry::getRegistryRoot();
++	root->setProperty("TGLGpuRecReady", tglRecOn);
++	root->setProperty("TGLGpuRecExReady", tglRecExOn);
++}
++}
++
+ void XE::wrapTGLRecovery(void *channel) {
+ 	const auto n=__atomic_fetch_add(&tglRecoveryCalls,1,__ATOMIC_RELAXED);
+ 	uint64_t before {};clock_get_uptime(&before);
+@@ -13630,8 +13801,11 @@ bool XE::finishTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_addr
+ 					KernelPatcher::RouteRequest hook[] {{recovery,wrapTGLRecovery,orgTGLRecovery}};
+ 					recoveryOK=patcher.routeMultiple(index,hook,arrsize(hook),address,size);
+ 				}
+-				if (recoveryOK) if (auto live=OSSerializer::forTarget(nullptr,tglRecoverySerialize)) {
+-					IORegistryEntry::getRegistryRoot()->setProperty("TGLRecoveryLive",live);live->release();
++				if (recoveryOK) {
++					installTGLRenderDomainRecovery(patcher,index,address,size);
++					if (auto live=OSSerializer::forTarget(nullptr,tglRecoverySerialize)) {
++						IORegistryEntry::getRegistryRoot()->setProperty("TGLRecoveryLive",live);live->release();
++					}
+ 				}
+ 			}
+ 			IORegistryEntry::getRegistryRoot()->setProperty("TGLRecoverySinglePassRequested",recoveryRequested);

@@ -1,0 +1,56 @@
+diff --git a/libfprint/fpi-device.c b/libfprint/fpi-device.c
+index 9500b3a..efaa89f 100644
+--- a/libfprint/fpi-device.c
++++ b/libfprint/fpi-device.c
+@@ -1850,6 +1850,11 @@ fpi_device_configure_wakeup (FpDevice *device, gboolean enabled)
+         g_autofree gchar *sysfs_persist = NULL;
+         int res;
+ 
++#ifndef __linux__
++        /* macOS: sysfs wakeup/persist knobs only exist on Linux. */
++        (void) wakeup_command; (void) bus; (void) res;
++        break;
++#endif
+         ports = g_string_new (NULL);
+         bus = g_usb_device_get_bus (priv->usb_device);
+ 
+diff --git a/libfprint/meson.build b/libfprint/meson.build
+index f11533c..e491a9f 100644
+--- a/libfprint/meson.build
++++ b/libfprint/meson.build
+@@ -263,7 +263,7 @@ if meson.version().version_compare('>=1.4')
+ else
+     mapfile_path = meson.project_source_root() / '@0@'.format(mapfile)
+ endif
+-vflag = '-Wl,--version-script,@0@'.format(mapfile_path)
++vflag = host_machine.system() == 'darwin' ? [] : '-Wl,--version-script,@0@'.format(mapfile_path)
+ 
+ libfprint = shared_library(versioned_libname.split('lib')[1],
+     sources: [
+@@ -308,7 +308,7 @@ udev_hwdb = executable('fprint-list-udev-hwdb',
+     dependencies: libfprint_private_dep,
+     link_with: libfprint_drivers,
+     install: false,
+-    link_args: ['-Wl,--disable-new-dtags'],
++    link_args: host_machine.system() == 'darwin' ? [] : ['-Wl,--disable-new-dtags'],
+ )
+ 
+ udev_hwdb_generator = custom_target('udev-hwdb',
+@@ -324,7 +324,7 @@ metainfo = executable('fprint-list-metainfo',
+     dependencies: libfprint_private_dep,
+     link_with: libfprint_drivers,
+     install: false,
+-    link_args: ['-Wl,--disable-new-dtags'],
++    link_args: host_machine.system() == 'darwin' ? [] : ['-Wl,--disable-new-dtags'],
+ )
+ 
+ metainfo_generator = custom_target('metainfo',
+@@ -342,7 +342,7 @@ if install_udev_rules
+         dependencies: libfprint_private_dep,
+         link_with: libfprint_drivers,
+         install: false,
+-        link_args: ['-Wl,--disable-new-dtags'],
++        link_args: host_machine.system() == 'darwin' ? [] : ['-Wl,--disable-new-dtags'],
+     )
+ 
+     custom_target('udev-rules',
