@@ -71,13 +71,21 @@ function run(argv) {
   }
 
   var fm = $.NSFileManager.defaultManager;
-  if (!rootDir || !fm.fileExistsAtPath($(rootDir + "/tools/t14-gui-helper.sh"))) {
+  if (!rootDir) {
     rootDir = ObjC.unwrap(fm.currentDirectoryPath);
   }
-  var helperPath = rootDir + "/tools/t14-gui-helper.sh";
+  var helperPath = rootDir + "/t14-gui-helper.sh";
+  if (!fm.fileExistsAtPath($(helperPath))) {
+    helperPath = rootDir + "/tools/t14-gui-helper.sh";
+  }
 
   var app = $.NSApplication.sharedApplication;
   app.setActivationPolicy($.NSApplicationActivationPolicyRegular);
+  var iconPath = rootDir + "/AppIcon.icns";
+  if (fm.fileExistsAtPath($(iconPath))) {
+    var iconImg = $.NSImage.alloc.initWithContentsOfFile($(iconPath));
+    if (iconImg) app.applicationIconImage = iconImg;
+  }
 
   var currentApp = Application.currentApplication();
   currentApp.includeStandardAdditions = true;
@@ -360,7 +368,7 @@ function run(argv) {
               showAlert(
                 "¡Fase 1 Completada!",
                 "Ahora APAGA el ThinkPad por completo (Menú Apple → Apagar) y vuelve a encenderlo.\n\n" +
-                "Al entrar con aceleración Metal, abre de nuevo INSTALADOR-GUI.command y pulsa 'Iniciar Fase 2 Automática'.",
+                "Al entrar con aceleración Metal, abre de nuevo 'ThinkPad T14 Gen 2 Installer' y pulsa 'Iniciar Fase 2 Automática'.",
                 false
               );
               refreshAllState();

@@ -8,7 +8,11 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+if [[ -d "${SCRIPT_DIR}/EFI" ]]; then
+    ROOT_DIR="${SCRIPT_DIR}"
+else
+    ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+fi
 EFI_SRC="${ROOT_DIR}/EFI"
 POST_DIR="${ROOT_DIR}/post-install"
 WEX_GFX_URL="https://github.com/b00t0x/WhateverXe-Graphics/releases/download/v0.4.6/WhateverXe-Graphics-0.4.6.pkg"

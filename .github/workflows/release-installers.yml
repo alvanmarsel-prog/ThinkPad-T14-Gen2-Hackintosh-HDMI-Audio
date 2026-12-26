@@ -1,0 +1,160 @@
+name: Build & Publish Native Installers (macOS .dmg + Windows .exe)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.dev/**'
+      - 'EFI/**'
+      - '.github/workflows/release-installers.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos-app:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build native ThinkPad T14 Gen 2 Installer.app and .dmg
+        run: |
+          chmod +x .dev/macos-app/build-macos-app.sh .dev/macos-app/make-icon.py .dev/macos-app/t14-gui-helper.sh
+          .dev/macos-app/build-macos-app.sh build-macos 1
+          codesign --verify --deep --strict "build-macos/ThinkPad T14 Gen 2 Installer.app"
+          (cd build-macos && zip -ry "ThinkPad-T14-Gen2-Installer.app.zip" "ThinkPad T14 Gen 2 Installer.app" >/dev/null)
+          ls -lh build-macos/
+
+      - name: Upload macOS app & DMG artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-installer-bundle
+          path: |
+            build-macos/ThinkPad-T14-Gen2-Installer-macOS.dmg
+            build-macos/ThinkPad-T14-Gen2-Installer.app.zip
+
+  build-windows-and-release:
+    needs: build-macos-app
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download macOS app & DMG from previous job
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-installer-bundle
+          path: dist-macos
+
+      - name: Pack embedded payload.zip (EFI + ThinkPad T14 Gen 2 Installer.app + tools)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stage = Join-Path $env:RUNNER_TEMP "t14-win-payload"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          New-Item -ItemType Directory -Path (Join-Path $stage "tools") | Out-Null
+
+          Copy-Item -Recurse -Force "EFI" (Join-Path $stage "EFI")
+          Copy-Item -Force ".dev/tools/macserial.exe" (Join-Path $stage "tools/macserial.exe")
+          Copy-Item -Force ".dev/tools/ocvalidate.exe" (Join-Path $stage "tools/ocvalidate.exe")
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory(
+            (Resolve-Path "dist-macos/ThinkPad-T14-Gen2-Installer.app.zip").Path,
+            $stage
+          )
+
+          $zipPath = Join-Path (Resolve-Path ".dev/windows-usb-creator").Path "payload.zip"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $stage,
+            $zipPath,
+            [System.IO.Compression.CompressionLevel]::Optimal,
+            $false
+          )
+          $sizeMB = [math]::Round((Get-Item $zipPath).Length / 1MB, 2)
+          Write-Host "payload.zip created: $sizeMB MB"
+
+      - name: Build single-file ThinkPad-T14-Gen2-USB-Creator.exe (.NET 4.8)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet build .dev/windows-usb-creator/ThinkPadT14UsbCreator.csproj -c Release -v minimal
+
+          $exe = ".dev/windows-usb-creator/bin/Release/net48/ThinkPad-T14-Gen2-USB-Creator.exe"
+          $dmg = "dist-macos/ThinkPad-T14-Gen2-Installer-macOS.dmg"
+          if (-not (Test-Path $exe)) { throw "Executable not found at $exe" }
+          if (-not (Test-Path $dmg)) { throw "DMG not found at $dmg" }
+
+          # Verify all required embedded files inside the compiled .exe
+          Add-Type -AssemblyName System.IO.Compression
+          $asm = [System.Reflection.Assembly]::LoadFile((Resolve-Path $exe).Path)
+          $stream = $asm.GetManifestResourceStream("payload.zip")
+          if ($null -eq $stream) { throw "Embedded resource payload.zip missing!" }
+          $zip = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Read)
+          $names = $zip.Entries | ForEach-Object { $_.FullName -replace '\\','/' }
+          foreach ($req in @(
+            "EFI/OC/Kexts/WhateverXe.kext/Contents/MacOS/WhateverXe",
+            "EFI/OC/config.plist",
+            "EFI/OC/config-install.plist",
+            "tools/macserial.exe",
+            "tools/ocvalidate.exe",
+            "ThinkPad T14 Gen 2 Installer.app/Contents/MacOS/ThinkPadT14Installer",
+            "ThinkPad T14 Gen 2 Installer.app/Contents/Resources/t14-gui-installer.js",
+            "ThinkPad T14 Gen 2 Installer.app/Contents/Resources/t14-gui-helper.sh",
+            "ThinkPad T14 Gen 2 Installer.app/Contents/Resources/AppIcon.icns"
+          )) {
+            if ($names -notcontains $req) {
+              throw "Missing required embedded file: $req"
+            }
+          }
+          $zip.Dispose()
+          $stream.Dispose()
+          Write-Host "Verified EFI + macOS .app + tools are embedded inside ThinkPad-T14-Gen2-USB-Creator.exe!"
+
+          $hExe = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
+          $hDmg = (Get-FileHash -Algorithm SHA256 $dmg).Hash.ToLower()
+          @(
+            "$hExe  ThinkPad-T14-Gen2-USB-Creator.exe",
+            "$hDmg  ThinkPad-T14-Gen2-Installer-macOS.dmg"
+          ) | Out-File -Encoding ascii "SHA256SUMS.txt"
+          Get-Content "SHA256SUMS.txt"
+
+      - name: Publish GitHub Release v1.0.0 (Windows .exe + macOS .dmg)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = ".dev/windows-usb-creator/bin/Release/net48/ThinkPad-T14-Gen2-USB-Creator.exe"
+          $dmg = "dist-macos/ThinkPad-T14-Gen2-Installer-macOS.dmg"
+          $tag = "v1.0.0"
+          $notes = @"
+          ## ThinkPad T14 Gen 2 Intel — Instaladores Todo-en-Uno (macOS Sequoia 15.8.x + Audio HDMI Nativo + Hotplug)
+
+          ### 1. En Windows — `ThinkPad-T14-Gen2-USB-Creator.exe`
+          Un único ejecutable sin dependencias (Windows 10/11):
+          - Selecciona tu USB externo y formatea en **GPT + FAT32** (`MACINSTALL`, partición UEFI de 16 GB en USBs > 28 GB).
+          - Descarga automáticamente **macOS Sequoia 15.8.x Recovery** desde Apple.
+          - Instala el **EFI OpenCore 1.0.8 + WhateverXe 0.9.0 (Audio HDMI + Hotplug)** con SMBIOS único (`MacBookPro16,2`) generado con `macserial.exe`.
+          - Deja **`ThinkPad T14 Gen 2 Installer.app`** directamente en el USB listo para terminar todo al entrar en macOS.
+
+          ### 2. En macOS — `ThinkPad-T14-Gen2-Installer-macOS.dmg`
+          Aplicación nativa de Apple (`ThinkPad T14 Gen 2 Installer.app`) con todo el EFI y daemons embebidos:
+          - **Modo Automático de 1 solo clic:** detecta automáticamente si vas en **Fase 1** (instala `WhateverXe-Graphics 0.4.6` + activa EFI acelerado), **Fase 2** (HiDPI, S3 Sleep puro, anti-Tahoe, Bluetooth, CapsLock, `t14fan`/`t14kbl` e instala EFI en el SSD interno protegiendo Windows `EFI/Microsoft`) o si ya está **Todo al día**.
+          - Incluye **Modo Manual / Avanzado** en el botón inferior para crear USBs, elegir opciones o cambiar perfiles.
+          - *Si macOS muestra aviso de desarrollador no verificado al descargar desde el navegador: clic derecho → Abrir (o `xattr -cr "ThinkPad T14 Gen 2 Installer.app"`).*
+          "@
+
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $exe $dmg "SHA256SUMS.txt" --clobber
+            gh release edit $tag --title "ThinkPad T14 Gen 2 — Instaladores Todo-en-Uno (Windows .exe + macOS .dmg)" --notes $notes
+          } else {
+            gh release create $tag $exe $dmg "SHA256SUMS.txt" `
+              --title "ThinkPad T14 Gen 2 — Instaladores Todo-en-Uno (Windows .exe + macOS .dmg)" `
+              --notes $notes
+          }

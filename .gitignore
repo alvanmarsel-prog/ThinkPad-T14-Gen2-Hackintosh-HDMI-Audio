@@ -2,6 +2,7 @@
 ._*
 *.bak
 reporte-diagnostico.txt
-windows-usb-creator/payload.zip
-windows-usb-creator/bin/
-windows-usb-creator/obj/
+build-macos/
+.dev/windows-usb-creator/payload.zip
+.dev/windows-usb-creator/bin/
+.dev/windows-usb-creator/obj/

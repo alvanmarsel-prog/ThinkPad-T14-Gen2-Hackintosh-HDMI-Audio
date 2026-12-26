@@ -175,7 +175,7 @@ namespace ThinkPadT14UsbCreator
             };
             _chkCopyPostInstall = new CheckBox
             {
-                Text = "Copiar carpeta POST-INSTALACION-MACOS (Instalador GUI de macOS + Audio HDMI + extras)",
+                Text = "Incluir app nativa 'ThinkPad T14 Gen 2 Installer.app' en el USB (1 clic en macOS)",
                 Location = new Point(16, 101),
                 Size = new Size(620, 22),
                 Checked = true,
@@ -475,7 +475,7 @@ namespace ThinkPadT14UsbCreator
                     "Siguientes pasos en tu ThinkPad T14 Gen 2:\n" +
                     "1. Enciende presionando F12 y selecciona el USB 'MACINSTALL'.\n" +
                     "2. En OpenCore elige 'macOS Base System' e instala macOS Sequoia.\n" +
-                    "3. Al entrar al escritorio de macOS por primera vez, abre el USB → carpeta 'POST-INSTALACION-MACOS' → doble clic en 'INSTALADOR-GUI.command'.";
+                    "3. Al entrar al escritorio de macOS por primera vez, abre el USB y haz doble clic en 'ThinkPad T14 Gen 2 Installer.app'.";
 
                 MessageBox.Show(doneMsg, "¡USB Listo!", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
@@ -559,13 +559,17 @@ namespace ThinkPadT14UsbCreator
         private void ExtractEmbeddedPayload(string usbRoot, string tempDir, bool includePostInstall, CancellationToken ct)
         {
             string efiDest = Path.Combine(usbRoot, "EFI");
-            string postDest = Path.Combine(usbRoot, "POST-INSTALACION-MACOS");
+            string appDest = Path.Combine(usbRoot, "ThinkPad T14 Gen 2 Installer.app");
 
             if (Directory.Exists(efiDest))
             {
                 string backup = Path.Combine(usbRoot, "EFI.backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
                 Log($"Respaldando EFI previo en {backup}...");
                 Directory.Move(efiDest, backup);
+            }
+            if (includePostInstall && Directory.Exists(appDest))
+            {
+                Directory.Delete(appDest, true);
             }
 
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
@@ -578,7 +582,7 @@ namespace ThinkPadT14UsbCreator
                 {
                     ct.ThrowIfCancellationRequested();
                     count++;
-                    if (string.IsNullOrEmpty(entry.Name)) continue; // directorio
+                    if (string.IsNullOrEmpty(entry.Name)) continue;
 
                     string norm = entry.FullName.Replace('\\', '/').TrimStart('/');
 
@@ -588,6 +592,7 @@ namespace ThinkPadT14UsbCreator
                     {
                         string tmpFile = Path.Combine(tempDir, Path.GetFileName(norm));
                         entry.ExtractToFile(tmpFile, true);
+                        continue;
                     }
 
                     // 1) Copiar EFI/ a la raíz del USB
@@ -597,13 +602,12 @@ namespace ThinkPadT14UsbCreator
                         Directory.CreateDirectory(Path.GetDirectoryName(destFile));
                         entry.ExtractToFile(destFile, true);
                     }
-
-                    // 2) Copiar todo el paquete a POST-INSTALACION-MACOS/
-                    if (includePostInstall)
+                    // 2) Copiar la app nativa de macOS (ThinkPad T14 Gen 2 Installer.app) a la raíz del USB
+                    else if (includePostInstall && norm.StartsWith("ThinkPad T14 Gen 2 Installer.app/", StringComparison.OrdinalIgnoreCase))
                     {
-                        string postFile = Path.Combine(postDest, norm.Replace('/', Path.DirectorySeparatorChar));
-                        Directory.CreateDirectory(Path.GetDirectoryName(postFile));
-                        entry.ExtractToFile(postFile, true);
+                        string destFile = Path.Combine(usbRoot, norm.Replace('/', Path.DirectorySeparatorChar));
+                        Directory.CreateDirectory(Path.GetDirectoryName(destFile));
+                        entry.ExtractToFile(destFile, true);
                     }
 
                     if (count % 40 == 0 || count == total)
@@ -629,7 +633,7 @@ namespace ThinkPadT14UsbCreator
             Log("[OK] Activado config-install.plist (VESA + verbose) en el USB para la primera instalación.");
             Log("[OK] Guardado config-acelerado.plist (Iris Xe + Audio HDMI) listo para Fase 2.");
             if (includePostInstall)
-                Log($"[OK] Carpeta POST-INSTALACION-MACOS copiada en {postDest} (incluye INSTALADOR-GUI.command).");
+                Log($"[OK] App nativa de macOS copiada en {appDest}");
         }
 
         private string GenerateAndInjectSmbios(string usbRoot, string tempDir, bool includePostInstall)
@@ -684,7 +688,7 @@ namespace ThinkPadT14UsbCreator
 
             var targetDirs = new List<string> { Path.Combine(usbRoot, "EFI", "OC") };
             if (includePostInstall)
-                targetDirs.Add(Path.Combine(usbRoot, "POST-INSTALACION-MACOS", "EFI", "OC"));
+                targetDirs.Add(Path.Combine(usbRoot, "ThinkPad T14 Gen 2 Installer.app", "Contents", "Resources", "EFI", "OC"));
 
             var utf8NoBom = new UTF8Encoding(false);
             foreach (string dir in targetDirs)
