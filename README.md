@@ -15,6 +15,8 @@ Este repositorio mantiene **dos ediciones oficiales e independientes en GitHub R
 
 ## 1. Edición Universal 1-Clic (`Release v2.0.0` — Intel 6ª a 14ª Gen)
 
+> 🌟 **Repositorio oficial dedicado de la herramienta Universal:** [**`alvanmarsel-prog/OpenCore-Universal-AutoBuilder`**](https://github.com/alvanmarsel-prog/OpenCore-Universal-AutoBuilder) *(con `README` en Inglés + Español, Releases propios y arquitectura limpia para cualquier PC/Laptop Intel 6ª–14ª Gen).*
+
 Diseñada para eliminar la configuración manual de OpenCore siguiendo estrictamente la guía oficial de **Dortania** y el esquema **OpenCore 1.0.8**, integrando en una sola herramienta todo lo descubierto en este proyecto (**sin IA**, 100 % reglas deterministas verificadas por `ocvalidate 1.0.8`).
 
 Descarga directa desde **[GitHub Releases (`v2.0.0`)](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/tag/v2.0.0)**:
