@@ -38,7 +38,11 @@ console_home() {
 # ------------------------------------------------------------------------------
 is_placeholder_serial() {
     local s="${1:-}"
-    [[ -z "$s" || "$s" == "C02XXXXXXXXX" || "$s" == *"XXXX"* || "$s" == "000000000000" ]]
+    # Un serial válido de Apple tiene 10-14 caracteres alfanuméricos sin espacios ni "XXXX"
+    if [[ ! "$s" =~ ^[A-Z0-9]{10,14}$ ]]; then
+        return 0
+    fi
+    [[ "$s" == "C02XXXXXXXXX" || "$s" == *"XXXX"* || "$s" == "000000000000" ]]
 }
 
 read_plist_str() {
@@ -90,6 +94,7 @@ extract_smbios_from_plist() {
     SAVED_UUID=""
     SAVED_ROM_HEX=""
     [[ -f "$plist" ]] || return 1
+    plutil -lint "$plist" >/dev/null 2>&1 || return 1
     local ser mlb uuid rom
     ser="$(read_plist_str "$plist" "PlatformInfo:Generic:SystemSerialNumber")"
     mlb="$(read_plist_str "$plist" "PlatformInfo:Generic:MLB")"
@@ -98,6 +103,8 @@ extract_smbios_from_plist() {
     if is_placeholder_serial "$ser"; then
         return 1
     fi
+    [[ "$mlb" =~ ^[A-Z0-9]{15,20}$ ]] || return 1
+    [[ "$uuid" =~ ^[A-Fa-f0-9-]{36}$ ]] || return 1
     SAVED_SERIAL="$ser"
     SAVED_MLB="$mlb"
     SAVED_UUID="$uuid"
@@ -388,11 +395,24 @@ cmd_install_efi() {
     fi
 
     mkdir -p "${MOUNT_PATH}/EFI/BOOT"
+    local backup_root="/Library/Application Support/ThinkPadT14Hackintosh/EFI-Backups"
+    mkdir -p "$backup_root"
+    local ts
+    ts="$(date +%Y%m%d-%H%M%S)"
+
+    # Mover respaldos viejos fuera de la partición EFI (200 MB) para evitar 'No space left on device'
+    local old_bak
+    for old_bak in "${MOUNT_PATH}"/EFI/OC.backup-*(N); do
+        local bname
+        bname="$(basename "$old_bak")"
+        log_info "Liberando espacio en EFI: moviendo respaldo previo ${bname} a ${backup_root}/..."
+        mv "$old_bak" "${backup_root}/${bname}-${ts}" 2>/dev/null || rm -rf "$old_bak"
+    done
+
     if [[ -d "${MOUNT_PATH}/EFI/OC" ]]; then
-        local ts
-        ts="$(date +%Y%m%d-%H%M%S)"
-        log_info "Respaldando EFI/OC previo en ${MOUNT_PATH}/EFI/OC.backup-${ts}..."
-        mv "${MOUNT_PATH}/EFI/OC" "${MOUNT_PATH}/EFI/OC.backup-${ts}"
+        log_info "Respaldando EFI/OC previo en ${backup_root}/OC.backup-${ts} (fuera de la partición EFI de 200 MB)..."
+        cp -R "${MOUNT_PATH}/EFI/OC" "${backup_root}/OC.backup-${ts}" 2>/dev/null || true
+        rm -rf "${MOUNT_PATH}/EFI/OC"
     fi
     if [[ -f "${MOUNT_PATH}/EFI/BOOT/BOOTx64.efi" && ! -f "${MOUNT_PATH}/EFI/BOOT/BOOTx64.orig.efi" ]]; then
         cp -f "${MOUNT_PATH}/EFI/BOOT/BOOTx64.efi" "${MOUNT_PATH}/EFI/BOOT/BOOTx64.orig.efi"
