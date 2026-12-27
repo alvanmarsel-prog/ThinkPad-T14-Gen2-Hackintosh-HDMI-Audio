@@ -3,14 +3,23 @@
 [![macOS](https://img.shields.io/badge/macOS-Sequoia%2015.8.5%20(24H350)-blue.svg)]()
 [![OpenCore](https://img.shields.io/badge/OpenCore-1.0.8%20RELEASE-green.svg)]()
 [![WhateverXe](https://img.shields.io/badge/WhateverXe-0.9.0%20HDMI%20%2B%20S3%20%2B%20HEVC%20%2B%20VP9-orange.svg)]()
-[![HDMI Audio](https://img.shields.io/badge/HDMI%20Audio-48kHz%20Stereo%20%2B%20Hotplug-brightgreen.svg)]()
-[![QuickSync](https://img.shields.io/badge/QuickSync-H.264%20%2B%20HEVC%20%2B%20VP9%208%2F10--bit%20HW-blueviolet.svg)]()
-
-Instalador todo-en-uno (**Windows `.exe` + Apple `.app`/`.dmg`**) y configuración **OpenCore 1.0.8 RELEASE** con tema minimalista **`PureMinimal`** para **Lenovo ThinkPad T14 Gen 2 Intel** (`20W1`, Core i5-1145G7 / i5-1135G7 Tiger Lake-U, Intel Iris Xe `8086:9A49`), con **Audio HDMI estéreo nativo (48 kHz) + Hotplug + Suspensión/Despertar S3 de tapa limpio** (`-wex-tgl-hdmi-audio`), **QuickSync HW completo H.264 nítido + HEVC 8/10-bit HDR Encode hasta 4K** (`-wex-hevc-enc` + `-wex-tglva-pitch-fix`) y **decodificación VP9 8-bit y 10-bit HDR por hardware 100% AMFI-safe sin afectar Safari** (`-wex-vp9-vt` + `Gen12Vp9Decoder`).
+[![Thunderbolt 4](https://img.shields.io/badge/Thunderbolt%204%20%2F%20USB4-OpenUSB4%2040Gb%2Fs%20%2B%20S3-0071C5.svg)]()
+[![Universal v2.0](https://img.shields.io/badge/Universal%201--Click-v2.0.0%20(Intel%206th--14th%20Gen)-success.svg)]()
 
 ---
 
-## Instalación Automática (1 solo clic — Sin comandos)
+## 🚀 Nuevo: Edición Universal 1-Clic (`Release v2.0.0` — Intel 6ª a 14ª Gen)
+
+¿Tienes **otra PC o Laptop Intel (6ª–14ª generación)**? Usa nuestra **Edición Universal 100 % determinista** disponible en **[GitHub Releases (`v2.0.0`)](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/tag/v2.0.0)**:
+
+| Plataforma | Descarga Universal (`v2.0.0`) | Qué automatiza en 1 solo clic |
+|---|---|---|
+| **Windows 10 / 11** | [`Universal-Hackintosh-USB-Creator.exe`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v2.0.0/Universal-Hackintosh-USB-Creator.exe) | Escanea tu CPU (Skylake → Raptor Lake), GPU (Intel / AMD / NVIDIA off), codec HDA, Wi-Fi/BT, Ethernet, Touchpad (I2C/SMBus/PS2), NVMe, **Thunderbolt 4 (`OpenUSB4`)** y soporte S3 (`powercfg /a`) → compila un **EFI OpenCore 1.0.8 a medida** validado con `ocvalidate.exe`, genera SMBIOS único (`macserial.exe`), descarga macOS Sequoia 15.8.x y graba el USB + app de macOS |
+| **macOS** | [`Universal-Hackintosh-Installer-macOS.dmg`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v2.0.0/Universal-Hackintosh-Installer-macOS.dmg) | App nativa **`Universal Hackintosh Installer.app`**: autodetección de Fase 1 / Fase 2, instalación segura del EFI en el SSD (protegiendo Windows), **Asistente Automático de Audio (`AppleALC` layout-id)**, **Autoparche S3**, **Fix EDID RGB** y **Auditoría Universal (`universal-audit.py`)** |
+
+---
+
+## Instalación Automática — ThinkPad T14 Gen 2 (`Release v1.0.0`)
 
 Todo el proceso está empaquetado en **dos aplicaciones nativas** disponibles en **[GitHub Releases (`v1.0.0`)](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/latest)**:
 
@@ -50,7 +59,7 @@ Todo el proceso está empaquetado en **dos aplicaciones nativas** disponibles en
 
 ## Informe Completo: Qué SÍ funciona y Qué NO funciona
 
-Verificado en hardware real (**Lenovo ThinkPad T14 Gen 2 Intel `20W1S55C0M`**, BIOS `N34ET72W 1.72`, Core i5-1145G7 Tiger Lake-U, Intel Iris Xe `8086:9A49`, SK hynix PC711 NVMe, macOS Sequoia `15.8.5 / 24H350`, OpenCore `1.0.8 RELEASE`) mediante el auditor profundo `.dev/tools/t14-audit.py` (**36/36 pruebas activas en verde, 0 fallos**):
+Verificado en hardware real (**Lenovo ThinkPad T14 Gen 2 Intel `20W1S55C0M`**, BIOS `N34ET72W 1.72`, Core i5-1145G7 Tiger Lake-U, Intel Iris Xe `8086:9A49`, Dual NHI Thunderbolt 4 `8086:9A1B` + `8086:9A1D`, SK hynix PC711 NVMe, macOS Sequoia `15.8.5 / 24H350`, OpenCore `1.0.8 RELEASE`) mediante el auditor profundo `.dev/tools/t14-audit.py` (**42/42 pruebas activas en verde, 0 fallos**):
 
 ### ✅ Lo que SÍ funciona
 
@@ -65,6 +74,7 @@ Verificado en hardware real (**Lenovo ThinkPad T14 Gen 2 Intel `20W1S55C0M`**, B
 | **Energía, Suspensión S3 y Térmica** | Suspensión/despertar **S3 puro al cerrar/abrir tapa** sin pantalla negra, apagado rápido, control de ventilador, teclado retroiluminado y Bloq Mayús sin retraso | ✅ Completo | `WhateverXe` S3 PG3 hooks, `pmset` S3, `SSDT-GPRW`, `t14fan`, `t14kbl`, `CPUFriend`, `YogaSMC` |
 | **Conectividad** | Wi-Fi Intel AX201 (WPA3, AirDrop) y Bluetooth AX201 estable | ✅ Completo | `ForbiddenItlwm 0.8.0` + `BTLEAdvFixup` + `BlueToolFixup` |
 | **Almacenamiento y Lector SD** | NVMe SK hynix PC711 en dual-boot con Windows 11 + lector microSD Realtek RTS522A | ✅ Completo | `PC711Probe.kext 1.8.2` (`NVMeFix` off) + `RealtekCardReader` / `RealtekCardReaderFriend` |
+| **Thunderbolt 4 / USB4 Nativo** | **Dual NHI (`TDM0 9a1b` + `TDM1 9a1d`) a 40 Gb/s**, puentes PCIe `TRP1`/`TRP2` con LTR, topología nativa en *Información del Sistema*, **`Thunderbolt Bridge` (`bridge0`, `en4`/`en3`)** y **suspensión/despertar S3 puro (0 errores)** | ✅ Completo | [`OpenUSB4 0.9.0`](https://github.com/yuanshuai2017/OpenUSB4) + 5 parches propios para ThinkPad T14 Gen 2 (`.dev/thunderbolt4/01-thinkpad-t14g2-s3-icm-dualnhi.patch`, interruptor `-openusb4_off`) |
 | **Sistema, Bootloader y Auditoría** | macOS Sequoia 15.8.5 sin crashes en *Ajustes del Sistema* (`SIGBUS` resuelto), bloqueo anti-Tahoe, arranque OpenCore **`PureMinimal`** (`#000000` + logos Apple/Windows blancos) y auditor profundo `t14-audit.py` | ✅ Completo | `RestrictEvents` (`revpatch=sbvmm`, `revcpu=0`), `EFI/OC/Resources/Image/PureMinimal`, app nativa 1 clic |
 
 ### ❌ Lo que NO funciona (limitaciones físicas o de arquitectura Apple)
@@ -72,8 +82,7 @@ Verificado en hardware real (**Lenovo ThinkPad T14 Gen 2 Intel `20W1S55C0M`**, B
 | Componente | Estado | Razón técnica real |
 |---|---|---|
 | **Lector de huellas (Touch ID)** | ❌ No soportado | Touch ID exige el coprocesador Apple Secure Enclave; imposible en hardware PC. |
-| **Thunderbolt 4 PCIe** | ❌ No enumerado | macOS no tiene drivers para controladores Thunderbolt 4 integrados de Intel Tiger Lake. USB 3.x por USB-C y salida de video directa USB-C sí funcionan. |
-| **Hubs multipuerto USB-C → HDMI baratos** | ⚠️ Inestable | Los hubs que multiplexan USB 3.0 + video en solo 2 carriles DisplayPort sobre el PHY Dekel pueden fallar al entrenar (`0xe00002bc`) o mostrar interferencias verdes. Usa el **HDMI integrado** (DDI B) o un cable directo dedicado USB-C → HDMI/DisplayPort. |
+| **Hubs multipuerto USB-C → HDMI baratos** | ⚠️ Inestable | Los hubs que multiplexan USB 3.0 + video en solo 2 carriles DisplayPort sobre el PHY Dekel pueden fallar al entrenar (`0xe00002bc`) o mostrar interferencias verdes. Usa el **HDMI integrado** (DDI B) o un cable/adaptador USB-C → HDMI/DP de buena calidad. |
 | **Metal 3 y Apple Intelligence** | ❌ No soportado | Exclusivos de Apple Silicon y GPUs más recientes con soporte Metal 3 en macOS. |
 | **Decodificación AV1 por hardware** | ❌ Solo CPU (SW) | Aunque Tiger Lake tiene bloque AV1 en Linux/Windows, Apple nunca incluyó un backend GVA/AVD de AV1 para Intel en macOS; la reproducción AV1 corre por CPU sin problema. |
 

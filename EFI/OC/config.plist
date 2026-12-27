@@ -40,9 +40,9 @@
 			</dict>
 			<dict>
 				<key>Comment</key>
-				<string>Thunderbolt DMA controllers (TDM0/TDM1) to D3hot, macOS only</string>
+				<string>Disabled for native Thunderbolt 4 / USB4 (OpenUSB4.kext)</string>
 				<key>Enabled</key>
-				<true/>
+				<false/>
 				<key>Path</key>
 				<string>SSDT-TBTDMA-Off.aml</string>
 			</dict>
@@ -969,6 +969,24 @@
 				<string></string>
 				<key>MinKernel</key>
 				<string>18.0.0</string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
+			<dict>
+				<key>Arch</key>
+				<string>x86_64</string>
+				<key>BundlePath</key>
+				<string>OpenUSB4.kext</string>
+				<key>Comment</key>
+				<string>Native Intel Tiger Lake Thunderbolt 4 / USB4 (T14 Gen 2 patched v0.9.0)</string>
+				<key>Enabled</key>
+				<true/>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/OpenUSB4</string>
+				<key>MaxKernel</key>
+				<string></string>
+				<key>MinKernel</key>
+				<string>24.0.0</string>
 				<key>PlistPath</key>
 				<string>Contents/Info.plist</string>
 			</dict>

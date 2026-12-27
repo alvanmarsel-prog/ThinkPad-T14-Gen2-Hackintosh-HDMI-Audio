@@ -401,6 +401,65 @@ def audit_network_storage_updates():
         add_warn("Limpieza Descargas", f"Archivos ZIP de CF-SV1 innecesarios en Descargas: {', '.join(leftovers)}",
                  "Se pueden borrar sin problema")
 
+def audit_thunderbolt4():
+    section_header("8. Thunderbolt 4 / USB4 (OpenUSB4)")
+    _, kext_out, _ = run("kmutil showloaded 2>/dev/null | grep -i OpenUSB4")
+    if "OpenUSB4" not in kext_out:
+        print("  OpenUSB4.kext no está cargado en este arranque (TDM0/TDM1 en modo apagado por SSDT-TBTDMA-Off).")
+        return
+
+    add_pass("Thunderbolt 4 Kext", f"OpenUSB4.kext cargado en kernel ({kext_out.splitlines()[0].strip()[:80]})")
+
+    _, io_tb, _ = run("ioreg -l -c OpenUSB4")
+    if not io_tb:
+        add_fail("Thunderbolt 4 IOReg", "OpenUSB4.kext cargado pero sin instancias activas en IOReg", "Verificar que SSDT-TBTDMA-Off.aml esté desactivado")
+        return
+
+    platforms = re.findall(r'"Stage1_Platform"\s*=\s*"([^"]+)"', io_tb)
+    modes = re.findall(r'"Stage2_ICM_Mode"\s*=\s*"([^"]+)"', io_tb)
+    osc_supp = re.findall(r'"Probe_PlatOSC_Support"\s*=\s*"([^"]+)"', io_tb)
+    trps = re.findall(r'"Stage4_TRP_Found"\s*=\s*"([^"]+)"', io_tb)
+    init_fails = re.findall(r'"Stage2_Init_Failure"\s*=\s*"([^"]+)"', io_tb)
+    wakes = re.findall(r'"Stage5_WakeCount"\s*=\s*(\d+)', io_tb)
+    sleep_pm = re.findall(r'"Stage5_Sleep_PMCSR"\s*=\s*"([^"]+)"', io_tb)
+    wake_pm = re.findall(r'"Stage5_Wake_PMCSR"\s*=\s*"([^"]+)"', io_tb)
+    macs = re.findall(r'"Stage7_LocalMac"\s*=\s*"([^"]+)"', io_tb)
+
+    print(f"  Instancias NHI activas ({len(platforms)}): {', '.join(platforms) if platforms else 'N/A'}")
+    print(f"  Modo CM: {', '.join(modes) if modes else 'N/A'} | _OSC Support: {', '.join(osc_supp) if osc_supp else 'N/A'}")
+    print(f"  TRP Bridges: {', '.join(trps) if trps else 'ninguno'} | TBNet MACs: {', '.join(macs) if macs else 'desactivado'}")
+    if wakes or sleep_pm or wake_pm:
+        print(f"  S3 Sleep/Wake TB4: wakes={wakes} sleep_pmcsr={sleep_pm} wake_pmcsr={wake_pm}")
+
+    if len(platforms) >= 2:
+        add_pass("Dual NHI Tiger Lake", f"Ambos controladores Thunderbolt 4 activos ({', '.join(platforms)})")
+    elif len(platforms) == 1:
+        add_warn("Dual NHI Tiger Lake", f"Solo 1 controlador NHI activo ({platforms[0]})", "Revisar por qué TDM0 o TDM1 no enlazó")
+
+    if init_fails:
+        add_fail("TB4 Host Router", f"Fallo de inicialización en Host Router: {', '.join(init_fails)}", "Revisar dmesg / ioreg -l -c OpenUSB4")
+    elif modes:
+        mode_desc = "Software CM nativo (40 Gbps)" if "sw_cm" in modes else "Firmware ICM (Tiger Lake)"
+        add_pass("TB4 Host Router", f"Host Router enumerado en modo {mode_desc}")
+
+    if trps:
+        add_pass("TB4 PCIe Root Ports", f"Puentes TRP descubiertos con LTR configurado ({', '.join(trps)})")
+    else:
+        add_warn("TB4 PCIe Root Ports", "No se reportaron puentes TRP (TRP1/TRP2)", "Verificar túnel PCIe con un dispositivo TB3/TB4")
+
+    if len(macs) >= 2 and len(set(macs)) == len(macs):
+        add_pass("Thunderbolt Bridge", f"Interfaces TBNet con MACs únicas ({', '.join(macs)})")
+
+    _, sp_tb, _ = run("system_profiler SPThunderboltDataType 2>/dev/null")
+    buses = [l.strip() for l in sp_tb.splitlines() if "Thunderbolt" in l or "USB4" in l or "Receptacle" in l or "Switch UID" in l]
+    if buses:
+        print("  System Information (SPThunderboltDataType):")
+        for b in buses[:8]:
+            print("    " + b)
+        add_pass("System Information TB4", "Topología Thunderbolt/USB4 visible nativamente en Información del Sistema")
+    else:
+        add_warn("System Information TB4", "SPThunderboltDataType no reportó buses todavía", "Revisar TBReportNodes en ioreg")
+
 def print_summary():
     print("\n" + "=" * 68)
     print(f"  RESUMEN DE AUDITORÍA PROFUNDA — ThinkPad T14 Gen 2 ({datetime.now().strftime('%Y-%m-%d %H:%M')})")
@@ -434,4 +493,5 @@ if __name__ == "__main__":
     audit_videotoolbox_live()
     audit_audio_power_thermal()
     audit_network_storage_updates()
+    audit_thunderbolt4()
     print_summary()

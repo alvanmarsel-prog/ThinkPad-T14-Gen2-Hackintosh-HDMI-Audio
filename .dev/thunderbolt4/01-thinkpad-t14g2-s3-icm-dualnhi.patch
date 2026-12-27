@@ -1,0 +1,255 @@
+diff --git a/OpenUSB4.cpp b/OpenUSB4.cpp
+index 676f4ff..b13d058 100644
+--- a/OpenUSB4.cpp
++++ b/OpenUSB4.cpp
+@@ -338,7 +338,7 @@ void OpenUSB4::probeMMIO() {
+     uint32_t ringNotify = readMMIO32(NHI_REG_RING_NOTIFY_BASE);
+     uint32_t ringIntMsk = readMMIO32(NHI_REG_RING_INTERRUPT_BASE);
+ 
+-    fHopCount = hopReg & NHI_REG_HOP_COUNT_MASK;
++    fHopCount = (hopReg == 0xffffffffU) ? 0U : (hopReg & NHI_REG_HOP_COUNT_MASK);
+ 
+     LOG("MMIO: REG_CAPS=0x%08x hops=%u DMA_MISC=0x%08x FW_STS=0x%08x OUTMAIL=0x%08x NOTIFY0=0x%08x INT_MASK0=0x%08x",
+         hopReg, fHopCount, dmaMisc, fwSts, outMail, ringNotify, ringIntMsk);
+@@ -1419,23 +1419,27 @@ bool OpenUSB4::icmInit() {
+         return false;
+     }
+     // Linux icm_tgl_is_supported() / icm_firmware_start(): wait for
+-    // REG_FW_STS_NVM_AUTH_DONE before expecting ICM_DRIVER_READY to work.
+-    // On a cold boot with a cable attached, NVM auth can still be in flight
+-    // when our kext starts; sending the handshake too early loses the boot-time
+-    // XDOMAIN_CONNECTED notification.
++    // REG_FW_STS_NVM_AUTH_DONE (and ICM_EN after S3 cold resume) before
++    // expecting ICM_DRIVER_READY to work.
++    const bool wasIcm = fIcmMode;
+     uint32_t fwSts = readMMIO32(NHI_REG_FW_STS);
+-    for (int i = 0; i < 100 && !(fwSts & NHI_REG_FW_STS_NVM_AUTH); i++) {
+-        IOSleep(1);
++    for (int i = 0; i < 150 && !((fwSts & NHI_REG_FW_STS_NVM_AUTH) && (fwSts & NHI_REG_FW_STS_ICM_EN)); i++) {
++        IOSleep(2);
+         fwSts = readMMIO32(NHI_REG_FW_STS);
+     }
+     publishHexProp("Stage2_ICM_FW_STS", fwSts, 32);
+     setProperty("Stage2_ICM_NVM_Auth",
+                 (fwSts & NHI_REG_FW_STS_NVM_AUTH) ? "done" : "pending");
+     if (!(fwSts & NHI_REG_FW_STS_ICM_EN)) {
++        if (wasIcm) {
++            // Preserve ICM mode across a slow S3 resume so icmRescanPending can retry cleanly
++            fIcmRescanPending = true;
++            setProperty("Stage2_ICM_Mode", "firmware_icm_s3_retry");
++            return false;
++        }
+         setProperty("Stage2_ICM_Mode", "sw_cm");
+         return false;
+     }
+-    fIcmMode = false;
+     setProperty("Stage2_ICM_Mode", "firmware_icm");
+     // Linux tb_domain_add() holds tb->lock from tb_ctl_start() through
+     // icm_start() (root switch + ports enumerated); ICM event work is queued
+@@ -1453,8 +1457,8 @@ bool OpenUSB4::icmInit() {
+         icmResetConnectedPhyPorts();
+     }
+     if (!icmDriverReady()) {
+-        // Even if this attempt failed, let the one-shot rescan retry once the
+-        // firmware finishes coming up.
++        // Preserve wasIcm on S3 resume so one-shot rescan retries in ICM mode
++        fIcmMode = wasIcm;
+         fIcmRescanPending = true;
+         return false;
+     }
+@@ -1531,6 +1535,58 @@ bool OpenUSB4::icmApproveDevice(const uint8_t *hostUuid, uint32_t routeHi,
+     return true;
+ }
+ 
++void OpenUSB4::icmPublishDownstreamDevice(uint64_t dsRoute) {
++    if (dsRoute == 0 || fPortCount == 0) {
++        return;
++    }
++    uint8_t rootPort = static_cast<uint8_t>(dsRoute & 0x3fU);
++    USB4PortSlot *slot = findSlotByLanePort(rootPort);
++    if (!slot) {
++        slot = &fPorts[0];
++    }
++    slot->ltrDirty = true;
++    ensureTRPLtrEnabled();
++
++    // Read-only downstream router header for native System Information display
++    uint32_t dsSw[7] = {0};
++    if (!cfgRead(dsRoute, kUSB4SpaceSwitch, 0, 0, 5, dsSw, 250)) {
++        return;
++    }
++    uint16_t dsVid    = static_cast<uint16_t>(dsSw[0] & 0xffffU);
++    uint16_t dsDid    = static_cast<uint16_t>((dsSw[0] >> 16) & 0xffffU);
++    uint8_t  dsUpPort = static_cast<uint8_t>((dsSw[1] >> 8) & 0x3fU);
++    uint8_t  dsRev    = static_cast<uint8_t>((dsSw[1] >> 24) & 0xffU);
++    uint8_t  dsVer    = static_cast<uint8_t>((dsSw[4] >> 24) & 0xffU);
++
++    uint8_t dsLane0Cap = 0;
++    if (dsUpPort > 0) {
++        uint32_t ph[4] = {0};
++        if (cfgRead(dsRoute, kUSB4SpacePort, dsUpPort, 0, 4, ph, 150)) {
++            char dummyCaps[64];
++            uint8_t pCap = static_cast<uint8_t>(ph[1] & 0xffU);
++            dumpCapList(dsRoute, kUSB4SpacePort, dsUpPort, pCap,
++                        dummyCaps, sizeof(dummyCaps), &dsLane0Cap);
++        }
++    }
++    publishDownstreamTbNode(slot, dsRoute, dsVid, dsDid, dsRev, dsVer,
++                            dsUpPort, dsLane0Cap, 0, 0);
++}
++
++void OpenUSB4::icmRemoveDownstreamDevice(uint64_t dsRoute) {
++    if (dsRoute == 0 || fPortCount == 0) {
++        return;
++    }
++    uint8_t rootPort = static_cast<uint8_t>(dsRoute & 0x3fU);
++    USB4PortSlot *slot = findSlotByLanePort(rootPort);
++    if (!slot) {
++        slot = &fPorts[0];
++    }
++    removeDownstreamTbNode(slot);
++    if (slot->ltrDirty && !trpHasPciChildren(slot)) {
++        (void)resetEmptyTRPLtr(slot, "icm_disconnect", false);
++    }
++}
++
+ // Linux icm_handle_notification(): dispatch ICM_EVENT packets (PDF=10).
+ // hostWords are already host-order (dword-swapped from the wire), matching
+ // pkg->buffer after Linux be32_to_cpu_array().
+@@ -1564,17 +1620,23 @@ void OpenUSB4::icmHandleEvent(const uint32_t *hostWords, uint32_t wordCount) {
+         setProperty("Stage2_ICM_LastConnect", ev);
+         LOG("ICM: %s", ev);
+ 
+-        if (!(linkInfo & USB4_ICM_LINK_INFO_APPROVED)) {
+-            (void)icmApproveDevice(uuid, routeHi, routeLo, connectionId);
++        bool approved = (linkInfo & USB4_ICM_LINK_INFO_APPROVED) != 0;
++        if (!approved) {
++            approved = icmApproveDevice(uuid, routeHi, routeLo, connectionId);
++        }
++        if (approved) {
++            uint64_t dsRoute = (static_cast<uint64_t>(routeHi) << 32) | routeLo;
++            icmPublishDownstreamDevice(dsRoute);
+         }
+-        // ICM firmware owns link/tunnel setup; SW CM probe path is not used here.
+     } else if (code == USB4_ICM_EVENT_DEVICE_DISCONNECTED && wordCount >= 3) {
+         uint32_t routeHi = hostWords[1];
+         uint32_t routeLo = hostWords[2];
++        uint64_t dsRoute = (static_cast<uint64_t>(routeHi) << 32) | routeLo;
+         char ev[96];
+         snprintf(ev, sizeof(ev), "disconnect route=0x%08x%08x", routeHi, routeLo);
+         setProperty("Stage2_ICM_LastDisconnect", ev);
+         LOG("ICM: %s", ev);
++        icmRemoveDownstreamDevice(dsRoute);
+     } else if (code == USB4_ICM_EVENT_RTD3_VETO && wordCount >= 2) {
+         char ev[64];
+         snprintf(ev, sizeof(ev), "rtd3_veto reason=0x%08x", hostWords[1]);
+@@ -2846,9 +2908,14 @@ void OpenUSB4::publishHostTbTopology(uint16_t vid, uint16_t did, uint8_t rev,
+                           tbLookupVendorName(vid), tbLookupModelName(vid, did));
+     fTbRootSwitch->setProperty("Domain UUID", fDomainUuid);
+ 
++    uint8_t baseReceptacle = 1;
++    if (fPCIDevice && fPortCount == 1 &&
++        fPCIDevice->getDeviceNumber() == 0x0dU && fPCIDevice->getFunctionNumber() == 3U) {
++        baseReceptacle = 2; // Dual-NHI Tiger Lake-LP: TDM0 (00:0d.2)=Port 1, TDM1 (00:0d.3)=Port 2
++    }
+     for (uint8_t i = 0; i < fPortCount; i++) {
+         USB4PortSlot *slot = &fPorts[i];
+-        slot->receptacleId = static_cast<uint8_t>(i + 1);
++        slot->receptacleId = static_cast<uint8_t>(baseReceptacle + i);
+ 
+         uint32_t curSpd0 = 0, curW0 = 0;
+         readLaneLinkCaps(0, slot->lane0Port, slot->lane0CapOff,
+@@ -3601,6 +3668,7 @@ bool OpenUSB4::enumerateHostRouterICM() {
+         fPorts[i].hostPciePort   = pcieDownPorts[i];
+         fPorts[i].hostPcieCapOff = pcieDownCaps[i];
+     }
++    discoverTRPBridges();
+     publishHostTbTopology(vid, did, rev, upPort, tbVer);
+     publishLinkDiagnostics("ICM_Init");
+     return true;
+@@ -4405,6 +4473,13 @@ bool OpenUSB4::start(IOService *provider) {
+             fPCIDevice->configRead16(kIOPCIConfigDeviceID))) {
+         setProperty("Stage1_Platform", plat->modelName);
+     }
++    // Ensure NHI is awake in PCI D0 + ACPI _PS0 BEFORE mapping/reading BAR0 MMIO.
++    // On ThinkPad T14 Gen 2 (and warm reboots from Windows/Linux), BIOS or prior OS
++    // can leave TDM0/TDM1 in D3hot, causing early BAR0 reads to return 0xffffffff
++    // and corrupt fHopCount.
++    evalTDM0PS0();
++    uint16_t initPmcsr = setPCIPowerStateD3(false);
++    publishHexProp("Stage1_Init_PMCSR", initPmcsr, 16);
+     probeMMIO();
+     probeACPI();
+ 
+@@ -4416,7 +4491,6 @@ bool OpenUSB4::start(IOService *provider) {
+ 
+     // Linux only reads the confirmed Native USB4 Support bit (tb_acpi_is_native)
+     // and never actively evaluates the USB4 _OSC UUID on firmware-ICM platforms.
+-    evalTDM0PS0();
+     if (fPlatOscSupport & (1U << 18)) {
+         negotiateUSB4OSC(); // SW CM platforms with native USB4 _OSC grant
+     } else {
+@@ -4427,6 +4501,14 @@ bool OpenUSB4::start(IOService *provider) {
+     // Linux icl_nhi_resume(): ForcePower + LTR
+     assertForcePower(true);
+     configureLTR();
++    if (fHopCount == 0 && fBar0Base) {
++        uint32_t hopRetry = readMMIO32(NHI_REG_HOP_COUNT);
++        if (hopRetry != 0xffffffffU) {
++            fHopCount = hopRetry & NHI_REG_HOP_COUNT_MASK;
++            setProperty("Probe_Hop_Count", (uint64_t)fHopCount, 32);
++            publishHexProp("Probe_REG_CAPS", hopRetry, 32);
++        }
++    }
+ 
+     // 3. Start Control Ring 0, configure Host Router, bring up connected/hotplug PCIe tunnels
+     bool hrOk = false;
+@@ -4589,21 +4671,14 @@ IOReturn OpenUSB4::setPowerState(unsigned long powerStateOrdinal, IOService * /*
+             }
+             if (fIcmMode) {
+                 // Linux pci.c:icl_nhi_suspend_noirq(): on firmware-managed ICM,
+-                // send ICL_LC_GO2SX through VS_CAP_19/18 so firmware preserves state.
++                // send ICL_LC_GO2SX through VS_CAP_19/18 so firmware prepares for
++                // sleep, then ALWAYS drop ForcePower before D3hot + _PS3 so S3
++                // sleep cleanly releases TCSS power wells (matches Linux nhisuspend).
+                 bool lcOk = iclNhiLcMailboxCmd(ICL_LC_GO2SX);
+                 setProperty("Stage5_LC_Mailbox", lcOk ? "go2sx_ok" : "go2sx_timeout");
+-                if (!lcOk) {
+-                    bool anyTunnel = fXdUp;
+-                    for (uint8_t i = 0; i < fPortCount; i++) {
+-                        if (fPorts[i].tunnelActive) {
+-                            anyTunnel = true;
+-                            break;
+-                        }
+-                    }
+-                    if (!anyTunnel && fForcePowerAsserted && fPCIDevice) {
+-                        assertForcePower(false);
+-                        IOSleep(10);
+-                    }
++                if (fForcePowerAsserted && fPCIDevice) {
++                    assertForcePower(false);
++                    IOSleep(10);
+                 }
+             } else {
+                 // Pure SW CM (Lunar Lake / Arrow Lake / Alder Lake): always drop
+@@ -4677,6 +4752,7 @@ IOReturn OpenUSB4::setPowerState(unsigned long powerStateOrdinal, IOService * /*
+         // host router; release that gate (Linux icm_complete() unlock point).
+         fIcmEventsBlocked = false;
+         if (hrOk) {
++            ensureTRPLtrEnabled();
+             if (fIcmMode) {
+                 dispatchDeferredIcmEvent();
+             }
+diff --git a/OpenUSB4.hpp b/OpenUSB4.hpp
+index e856000..ed39292 100644
+--- a/OpenUSB4.hpp
++++ b/OpenUSB4.hpp
+@@ -321,6 +321,8 @@ private:
+     bool icmInit();
+     bool icmApproveDevice(const uint8_t *hostUuid, uint32_t routeHi,
+                           uint32_t routeLo, uint8_t connectionId);
++    void icmPublishDownstreamDevice(uint64_t dsRoute);
++    void icmRemoveDownstreamDevice(uint64_t dsRoute);
+     void icmHandleEvent(const uint32_t *hostWords, uint32_t wordCount);
+     void dispatchDeferredIcmEvent();
+     void sendNotifyAck(uint64_t route);
