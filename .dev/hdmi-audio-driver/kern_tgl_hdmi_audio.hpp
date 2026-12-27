@@ -684,11 +684,16 @@ namespace TGLHdmiAudio {
 	static constexpr uint32_t FbAudioOffset = 0x424C;
 	static constexpr uint32_t BuiltinHdmiCodecInfo = 0x00060102u; // Pin 0x06 (DDI B), AFG 0x01, Codec Addr 0x02
 
-	static mach_vm_address_t orgPowerInit {}, enablePG {}, orgEnablePG {};
+	static mach_vm_address_t orgPowerInit {}, enablePG {}, disablePG {}, orgEnablePG {};
 	static mach_vm_address_t orgOnlineInfo {}, orgSetupResources {}, readDDC {}, orgAudioProps {}, orgHwEnableAudio {}, orgHwDisableBuf {};
+	static mach_vm_address_t orgHwSave {}, orgHwRestore {};
+	static void *gPowerWell {};
+	static volatile bool gPg3Held = false;
+	static volatile bool gInSystemSleep = false;
 	static bool sinkAudio[4] {};
 	static uint32_t hwAudLog[8] {}; // calls, frqBef, frqAft, eldVld, chkBef, chkAft, pw2, cgctl
 	static uint32_t pgAudLog[4] {}; // calls, pg3Calls, freqFixes, cgFixes
+	static uint32_t s3Log[4] {};    // saveCalls, restoreCalls, pg3Releases, pg3Reacquires
 	static uint32_t bufSkipCount {};
 
 	// Stage 1: Early hardware prep in processKernel (before AppleHDAController reset)
@@ -821,6 +826,7 @@ namespace TGLHdmiAudio {
 	// AUD_PIN_BUF_ENABLE (0x48414 bit 31), and HDEF CGCTL.MISCBDCGE=0 before codec #2 probe!
 	__attribute__((noinline)) static void wrapEnablePowerWellPG(void *power, uint32_t pg) {
 		reinterpret_cast<void (*)(void *, uint32_t)>(orgEnablePG)(power, pg);
+		if (gInSystemSleep) return;
 		pgAudLog[0]++;
 		if (pg >= 3u) pgAudLog[1]++;
 		if (TGLHdmiGuard::gGpuPci && (TGLHdmiGuard::gGpuPci->configRead16(4) & 2)) {
@@ -838,7 +844,8 @@ namespace TGLHdmiAudio {
 					*reinterpret_cast<volatile uint32_t *>(base + 0x48414) = pbuf | 0x80000000u;
 					(void)*reinterpret_cast<volatile uint32_t *>(base + 0x48414);
 				}
-				if (pg >= 3u) {
+				// Only pulse codec wake on initial boot calls, never stall S3 wake
+				if (pg >= 3u && pgAudLog[0] <= 12u) {
 					const uint32_t chk = *reinterpret_cast<volatile uint32_t *>(base + 0x65F10);
 					if ((chk & 0xC0000000u) == 0u) {
 						*reinterpret_cast<volatile uint32_t *>(base + 0x65F10) = chk & ~0x8000u;
@@ -865,7 +872,9 @@ namespace TGLHdmiAudio {
 				TGLHdmiGuard::gHdaPci->configWrite8(0x44, static_cast<uint8_t>((tc & ~0x07u) | 0x07u));
 			}
 		}
-		IORegistryEntry::getRegistryRoot()->setProperty("TGLHdmiPgEnableLog", pgAudLog, sizeof(pgAudLog));
+		if (pgAudLog[0] <= 24u) {
+			IORegistryEntry::getRegistryRoot()->setProperty("TGLHdmiPgEnableLog", pgAudLog, sizeof(pgAudLog));
+		}
 	}
 
 	// Stage 2A: Keep PG3 powered cleanly using Apple's own enablePowerWellPG(3)
@@ -874,12 +883,51 @@ namespace TGLHdmiAudio {
 		static bool done = false;
 		if (!power || done) return;
 		done = true;
+		gPowerWell = power;
 		auto counts = reinterpret_cast<const uint32_t *>(static_cast<uint8_t *>(power) + PgCountOffset);
 		uint32_t record[8] {counts[0], counts[1], counts[2], counts[3], 0, 0, 0, 0};
+		gPg3Held = true;
 		if (orgEnablePG) wrapEnablePowerWellPG(power, 3);
 		else reinterpret_cast<void (*)(void *, uint32_t)>(enablePG)(power, 3);
 		for (unsigned i = 0; i < 4; ++i) record[4 + i] = counts[i];
 		IORegistryEntry::getRegistryRoot()->setProperty("TGLHdmiPowerCounts", record, sizeof(record));
+	}
+
+	// Background post-wake thread: lets S3 wake complete 100% untouched (counts[1..3]==0 -> enableDisplayEngine),
+	// then re-acquires PG3 and restores HDMI display audio clock/buffer registers cleanly.
+	static void postWakeRearmThread(void *, wait_result_t) {
+		IOSleep(1500);
+		if (!gInSystemSleep && !gPg3Held && gPowerWell && orgEnablePG) {
+			gPg3Held = true;
+			wrapEnablePowerWellPG(gPowerWell, 3);
+			s3Log[3]++;
+			IORegistryEntry::getRegistryRoot()->setProperty("TGLHdmiS3Log", s3Log, sizeof(s3Log));
+		}
+		thread_terminate(current_thread());
+	}
+
+	static uint32_t wrapHwSaveState(void *controller) {
+		gInSystemSleep = true;
+		s3Log[0]++;
+		// Release our extra PG3 refcount BEFORE S3 sleep so counts[1..3] reach 0 cleanly
+		// and AppleIntelPowerWell::enablePowerWellPG() runs enableDisplayEngine() on wake!
+		if (gPg3Held && gPowerWell && disablePG) {
+			gPg3Held = false;
+			reinterpret_cast<void (*)(void *, uint32_t)>(disablePG)(gPowerWell, 3);
+			s3Log[2]++;
+		}
+		return reinterpret_cast<uint32_t (*)(void *)>(orgHwSave)(controller);
+	}
+
+	static uint32_t wrapHwRestoreState(void *controller) {
+		const uint32_t ret = reinterpret_cast<uint32_t (*)(void *)>(orgHwRestore)(controller);
+		gInSystemSleep = false;
+		s3Log[1]++;
+		thread_t th {};
+		if (kernel_thread_start(postWakeRearmThread, nullptr, &th) == KERN_SUCCESS) {
+			thread_deallocate(th);
+		}
+		return ret;
 	}
 
 	// Stage 2B: External FB EDID CEA-861 Basic Audio gate + audio-codec-info (Pin 0x06)
@@ -948,7 +996,12 @@ namespace TGLHdmiAudio {
 	// Prevent AppleIntelFramebufferController::hwDisableAudioBuffer() from clearing
 	// AUD_PIN_BUF_CTL (0x48414) bit 31 on HDMI unplug, which severs the electrical iDisp HDA
 	// link and causes permanent kIOReturnTimeout (0xe00002d6) on reconnect!
-	static void wrapHwDisableAudioBuffer(void *) {
+	// During real S3 system sleep, let the original run cleanly.
+	static void wrapHwDisableAudioBuffer(void *controller) {
+		if (gInSystemSleep && orgHwDisableBuf) {
+			reinterpret_cast<void (*)(void *)>(orgHwDisableBuf)(controller);
+			return;
+		}
 		bufSkipCount++;
 		IORegistryEntry::getRegistryRoot()->setProperty("TGLHdmiBufSkipCount", bufSkipCount, 32);
 	}
@@ -1006,10 +1059,13 @@ namespace TGLHdmiAudio {
 
 		const char *initSym = "__ZN19AppleIntelPowerWell4initEP31AppleIntelFramebufferController";
 		const char *pgSym   = "__ZN19AppleIntelPowerWell17enablePowerWellPGEj";
+		const char *disPgSym = "__ZN19AppleIntelPowerWell18disablePowerWellPGEj";
 		static const uint8_t pgEntry[] {0x55, 0x48, 0x89, 0xE5, 0x53};
 		const auto foundInit = patcher.solveSymbol<mach_vm_address_t>(index, initSym, address, size);
 		patcher.clearError();
 		enablePG = patcher.solveSymbol<mach_vm_address_t>(index, pgSym, address, size);
+		patcher.clearError();
+		disablePG = patcher.solveSymbol<mach_vm_address_t>(index, disPgSym, address, size);
 		patcher.clearError();
 		bool pgReady = false;
 		bool pgHookReady = false;
@@ -1021,6 +1077,21 @@ namespace TGLHdmiAudio {
 		}
 		root->setProperty("TGLHdmiPowerReady", pgReady);
 		root->setProperty("TGLHdmiPgHookReady", pgHookReady);
+
+		const char *saveSym    = "__ZN31AppleIntelFramebufferController11hwSaveStateEv";
+		const char *restoreSym = "__ZN31AppleIntelFramebufferController14hwRestoreStateEv";
+		const auto foundSave    = patcher.solveSymbol<mach_vm_address_t>(index, saveSym, address, size);
+		patcher.clearError();
+		const auto foundRestore = patcher.solveSymbol<mach_vm_address_t>(index, restoreSym, address, size);
+		patcher.clearError();
+		bool s3Ready = false;
+		if (disablePG == address + 0x5B366 && foundSave == address + 0x51542 && foundRestore == address + 0x515EA &&
+			!memcmp(reinterpret_cast<const void *>(foundSave), pgEntry, sizeof(pgEntry)) &&
+			!memcmp(reinterpret_cast<const void *>(foundRestore), pgEntry, sizeof(pgEntry))) {
+			s3Ready = tglHdmiOwnRoute(patcher, index, address, size, saveSym, wrapHwSaveState, orgHwSave) &&
+				tglHdmiOwnRoute(patcher, index, address, size, restoreSym, wrapHwRestoreState, orgHwRestore);
+		}
+		root->setProperty("TGLHdmiS3Ready", s3Ready);
 
 		const char *infoSym = "__ZN21AppleIntelFramebuffer13getOnlineInfoEP21AppleIntelDisplayPathPhS2_";
 		const char *resSym  = "__ZN21AppleIntelFramebuffer21setupDisplayResourcesEv";
