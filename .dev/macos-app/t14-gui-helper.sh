@@ -334,7 +334,7 @@ install_hevc_encoder() {
         log_warn "No se encontró ${tarball}; se omite XeHEVCEncoder."
         return 0
     fi
-    log_info "Instalando XeHEVCEncoder v0.2.0 (HEVC 8/10-bit HW Encode — MIT moliyu)..."
+    log_info "Instalando bundle unificado HEVC 8/10-bit HW Encode + VP9 8/10-bit HDR HW Decode..."
     mkdir -p "$dest_dir"
     rm -rf "$dest_bundle"
     tar -xzf "$tarball" -C "$dest_dir"
@@ -342,7 +342,7 @@ install_hevc_encoder() {
     chmod -R a+rX,go-w "$dest_bundle"
     codesign --force --sign - "$dest_bundle" >/dev/null 2>&1 || true
     codesign --verify --deep --strict "$dest_bundle"
-    log_ok "XeHEVCEncoder v0.2.0 instalado en ${dest_bundle} (Apple HEVC HW 8/10-bit listo)."
+    log_ok "Bundle unificado instalado en ${dest_bundle} (HEVC 8/10-bit HW Encode + VP9 8/10-bit HW Decode AMFI-safe listos)."
 }
 
 # ------------------------------------------------------------------------------
@@ -638,6 +638,10 @@ EOF
 #  7. DIAGNOSTICS — Informe completo de verificación (solo lectura)
 # ------------------------------------------------------------------------------
 cmd_diagnostics() {
+    if [[ -f "${SCRIPT_DIR}/t14-audit.py" ]] && command -v python3 >/dev/null 2>&1; then
+        python3 "${SCRIPT_DIR}/t14-audit.py"
+        return $?
+    fi
     echo "================================================================"
     echo "  DIAGNÓSTICO THINKPAD T14 GEN 2 — $(date '+%Y-%m-%d %H:%M:%S')"
     echo "================================================================"

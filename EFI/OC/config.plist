@@ -1084,7 +1084,7 @@
 			<key>PickerMode</key>
 			<string>External</string>
 			<key>PickerVariant</key>
-			<string>HackintoshLife</string>
+			<string>PureMinimal</string>
 			<key>PollAppleHotKeys</key>
 			<true/>
 			<key>ShowPicker</key>
@@ -1217,7 +1217,7 @@
 				AAAAAAAAAAAAAAAAAAA=
 				</data>
 				<key>boot-args</key>
-				<string>keepsyms=1 debug=0x100 -allow3d -disablegfxfirmware -igfxdvmt -wex-tgl-edp-keep rtcfx_exclude=80-AB -hbfxbeta -nodisplaysleepDC6 -noDC9 dc6config=0 -sstdmiclayout=1 hbfx-ahbm=5 -btleadv -btleadvnodupfilter -itlwmlidwake -itlawdlamsdurx -itlawdlamsdutx -itlwmamsdutx -wex-tgl-hdmi-audio -wex-hevc-enc -wex-tglva-pitch-fix</string>
+				<string>keepsyms=1 debug=0x100 -allow3d -disablegfxfirmware -igfxdvmt -wex-tgl-edp-keep rtcfx_exclude=80-AB -hbfxbeta -nodisplaysleepDC6 -noDC9 dc6config=0 -sstdmiclayout=1 hbfx-ahbm=5 -btleadv -btleadvnodupfilter -itlwmlidwake -itlawdlamsdurx -itlawdlamsdutx -itlwmamsdutx -wex-tgl-hdmi-audio -wex-hevc-enc -wex-tglva-pitch-fix -wex-vp9-vt</string>
 				<key>csr-active-config</key>
 				<data>
 				AwgAAA==

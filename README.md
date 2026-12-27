@@ -2,11 +2,11 @@
 
 [![macOS](https://img.shields.io/badge/macOS-Sequoia%2015.8.5%20(24H350)-blue.svg)]()
 [![OpenCore](https://img.shields.io/badge/OpenCore-1.0.8%20RELEASE-green.svg)]()
-[![WhateverXe](https://img.shields.io/badge/WhateverXe-0.9.0%20HDMI%20%2B%20S3%20%2B%20HEVC-orange.svg)]()
+[![WhateverXe](https://img.shields.io/badge/WhateverXe-0.9.0%20HDMI%20%2B%20S3%20%2B%20HEVC%20%2B%20VP9-orange.svg)]()
 [![HDMI Audio](https://img.shields.io/badge/HDMI%20Audio-48kHz%20Stereo%20%2B%20Hotplug-brightgreen.svg)]()
-[![QuickSync](https://img.shields.io/badge/QuickSync-H.264%20%2B%20HEVC%208%2F10--bit%20HW-blueviolet.svg)]()
+[![QuickSync](https://img.shields.io/badge/QuickSync-H.264%20%2B%20HEVC%20%2B%20VP9%208%2F10--bit%20HW-blueviolet.svg)]()
 
-Instalador todo-en-uno (**Windows `.exe` + Apple `.app`/`.dmg`**) y configuración **OpenCore 1.0.8 RELEASE** para **Lenovo ThinkPad T14 Gen 2 Intel** (`20W1`, Core i5-1145G7 / i5-1135G7 Tiger Lake-U, Intel Iris Xe `8086:9A49`), con **Audio HDMI estéreo nativo (48 kHz) + Hotplug + Suspensión/Despertar S3 de tapa limpio** (`-wex-tgl-hdmi-audio`) y **codificación/decodificación QuickSync por hardware completa H.264 + HEVC 8/10-bit HDR hasta 4K** (`-wex-hevc-enc` + `XeHEVCEncoder v0.2.0`).
+Instalador todo-en-uno (**Windows `.exe` + Apple `.app`/`.dmg`**) y configuración **OpenCore 1.0.8 RELEASE** con tema minimalista **`PureMinimal`** para **Lenovo ThinkPad T14 Gen 2 Intel** (`20W1`, Core i5-1145G7 / i5-1135G7 Tiger Lake-U, Intel Iris Xe `8086:9A49`), con **Audio HDMI estéreo nativo (48 kHz) + Hotplug + Suspensión/Despertar S3 de tapa limpio** (`-wex-tgl-hdmi-audio`), **QuickSync HW completo H.264 nítido + HEVC 8/10-bit HDR Encode hasta 4K** (`-wex-hevc-enc` + `-wex-tglva-pitch-fix`) y **decodificación VP9 8-bit y 10-bit HDR por hardware 100% AMFI-safe sin afectar Safari** (`-wex-vp9-vt` + `Gen12Vp9Decoder`).
 
 ---
 
@@ -53,8 +53,9 @@ Todo el proceso está empaquetado en **dos aplicaciones nativas** disponibles en
 | Componente | Hardware real | Estado | Driver / Módulo |
 |---|---|---|---|
 | **CPU** | Intel Core i5-1145G7 (Tiger Lake-U) | ✅ Completo | `CPUFriend` + `CPUFriendDataProvider` |
-| **iGPU** | Intel Iris Xe Graphics (`8086:9A49`) | ✅ Metal 2 + HW Decode H.264/HEVC | `WhateverXe 0.9.0` (custom) + `WhateverXe-Graphics 0.4.6` |
+| **iGPU** | Intel Iris Xe Graphics (`8086:9A49`) | ✅ Metal 2 + HW Decode H.264 / HEVC / **VP9 8 y 10-bit HDR** | `WhateverXe 0.9.0` (`-wex-vp9-vt`) + `WhateverXe-Graphics 0.4.6` + `Gen12Vp9Decoder` (AMFI-safe, bit-exact) |
 | **QuickSync HW Encode** | Intel Gen12 VDBOX / VDEnc + HCP | ✅ **H.264 (HW) nítido + HEVC 8-bit y 10-bit Main10 (HW) hasta 4K** | `WhateverXe 0.9.0` (`-wex-hevc-enc` + `-wex-tglva-pitch-fix`) + [`XeHEVCEncoder v0.2.0`](https://github.com/moliyu/XeHEVCEncoder) (MIT) |
+| **Bootloader & Auditoría** | OpenCore 1.0.8 OpenCanopy + Diagnóstico profundo | ✅ Tema **`PureMinimal`** (negro puro `#000000`, manzana Apple + logo Windows 11 blancos, transición directa a macOS) + Auditor profundo `t14-audit.py` | `EFI/OC/Resources/Image/PureMinimal` + botón *Diagnóstico* en la app |
 | **Audio HDMI (puerto integrado)** | Intel Display Audio (`8086:2812`, DDI B Pin `0x06`) | ✅ **Estéreo 48 kHz + Hotplug + Re-armado tras S3** | `WhateverXe 0.9.0` (`-wex-tgl-hdmi-audio`) |
 | **Audio analógico** | Realtek ALC257 (`10EC:0257`) | ✅ Altavoces + Jack 3.5 mm | `AppleALC 1.9.8` (`layout-id = 97`) |
 | **Micrófono** | Intel SST DMIC | ✅ Activo | `IntelSSTDMIC 1.0.8` (`-sstdmiclayout=1`) |
@@ -82,13 +83,13 @@ Todo el código fuente del proyecto se mantiene ordenado dentro de la carpeta oc
 ```text
 .dev/
 ├── hdmi-audio-driver/      # Módulo kernel -wex-tgl-hdmi-audio (C++/trampolines + S3 hooks + parche kern_xe.cpp)
-├── hevc-encoder/           # XeHEVCEncoder v0.2.0 (MIT, moliyu) + parche -wex-hevc-enc para Gen12 HEVC 8/10-bit HW
-├── whateverxe-patches/     # Parches HBR3 Type-C (4K@120Hz), GPU Hang Recovery (RCS<->CCS) y H.264 Pitch-Fix (#235)
+├── hevc-encoder/           # Bundle unificado AppleIntelICLGraphicsVADriver: XeHEVCEncoder v0.2.0 (MIT, moliyu) + Gen12Vp9Decoder 8/10-bit (MIT/BSD, inspirado en XeVP9 / intel-media-driver / libvpx)
+├── whateverxe-patches/     # Parches WhateverXe: GPU Hang Recovery, H.264 Pitch-Fix (#235) y redirección por proceso VTDecoderXPCService (-wex-vp9-vt AMFI-safe)
 ├── acpi-sources/           # Fuentes .dsl de todos los SSDTs
 ├── daemons/                # Código C de t14fan, t14kbl y LaunchAgent de CapsLock
-├── macos-app/              # Código fuente de ThinkPad T14 Gen 2 Installer.app (Mach-O C + Cocoa JXA + icono)
+├── macos-app/              # Código fuente de ThinkPad T14 Gen 2 Installer.app (Mach-O C + Cocoa JXA + t14-audit.py + icono)
 ├── windows-usb-creator/    # Código fuente C# WinForms de ThinkPad-T14-Gen2-USB-Creator.exe
-└── tools/                  # macserial.exe y ocvalidate.exe (OpenCore 1.0.8)
+└── tools/                  # t14-audit.py (auditor profundo), gen_minimal_theme.m (generador PureMinimal), macserial.exe y ocvalidate.exe (OpenCore 1.0.8)
 ```
 
 ### 2. Herramientas de ingeniería inversa utilizadas
