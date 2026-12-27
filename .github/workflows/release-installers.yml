@@ -132,22 +132,29 @@ jobs:
           $exe = ".dev/windows-usb-creator/bin/Release/net48/ThinkPad-T14-Gen2-USB-Creator.exe"
           $dmg = "dist-macos/ThinkPad-T14-Gen2-Installer-macOS.dmg"
           $tag = "v1.0.0"
-          $notes = @"
-          ## ThinkPad T14 Gen 2 Intel — Instaladores Todo-en-Uno (macOS Sequoia 15.8.x + Audio HDMI Nativo + Hotplug)
+          $notes = @'
+          ## ThinkPad T14 Gen 2 Intel — Instaladores Todo-en-Uno (macOS Sequoia 15.8.x + Audio HDMI Nativo + Hotplug + S3 Sleep)
 
           ### 1. En Windows — `ThinkPad-T14-Gen2-USB-Creator.exe`
           Un único ejecutable sin dependencias (Windows 10/11):
           - Selecciona tu USB externo y formatea en **GPT + FAT32** (`MACINSTALL`, partición UEFI de 16 GB en USBs > 28 GB).
           - Descarga automáticamente **macOS Sequoia 15.8.x Recovery** desde Apple.
-          - Instala el **EFI OpenCore 1.0.8 + WhateverXe 0.9.0 (Audio HDMI + Hotplug)** con SMBIOS único (`MacBookPro16,2`) generado con `macserial.exe`.
+          - Instala el **EFI OpenCore 1.0.8 + WhateverXe 0.9.0 (Audio HDMI + Hotplug + S3 Sleep)** con `PC711Probe.kext` activo desde el primer arranque y SMBIOS único (`MacBookPro16,2`) generado con `macserial.exe`.
           - Deja **`ThinkPad T14 Gen 2 Installer.app`** directamente en el USB listo para terminar todo al entrar en macOS.
 
           ### 2. En macOS — `ThinkPad-T14-Gen2-Installer-macOS.dmg`
           Aplicación nativa de Apple (`ThinkPad T14 Gen 2 Installer.app`) con todo el EFI y daemons embebidos:
           - **Modo Automático de 1 solo clic:** detecta automáticamente si vas en **Fase 1** (instala `WhateverXe-Graphics 0.4.6` + activa EFI acelerado), **Fase 2** (HiDPI, S3 Sleep puro, anti-Tahoe, Bluetooth, CapsLock, `t14fan`/`t14kbl` e instala EFI en el SSD interno protegiendo Windows `EFI/Microsoft`) o si ya está **Todo al día**.
+          - **Respaldos fuera de la partición EFI de 200 MB:** guarda respaldos previos en `/Library/Application Support/ThinkPadT14Hackintosh/EFI-Backups/` y valida estrictamente el formato del SMBIOS antes de preservarlo.
           - Incluye **Modo Manual / Avanzado** en el botón inferior para crear USBs, elegir opciones o cambiar perfiles.
           - **Si descargaste el `.dmg` desde Chrome/Safari en macOS Sequoia 15:** arrastra la app a `Applications` y apruébala en *Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente*, o ejecuta en Terminal: `xattr -cr "/Applications/ThinkPad T14 Gen 2 Installer.app"`. *(Desde el USB FAT32 creado en Windows abre directo sin avisos).*
-          "@
+
+          ### Novedades y correcciones incluidas
+          - **Suspensión/Despertar S3 al cerrar la tapa:** resuelta la pantalla negra al despertar (`GFX0` `setPowerState`) liberando `PG3` en `hwSaveState` y re-armando automáticamente el Audio HDMI tras `hwRestoreState` (`WhateverXe.kext` 0.9.0).
+          - **Estabilidad de *Ajustes del Sistema* en macOS Sequoia 15.8.5:** resuelto el cierre `SIGBUS` (`APFS hash mismatch` en Cryptex `os.dmg`) ajustando `RestrictEvents` a `revpatch=sbvmm` / `revcpu=0`.
+          - **Partición EFI de 200 MB protegida:** los respaldos `OC.backup-*` se mueven automáticamente fuera de la partición EFI para evitar errores `No space left on device`.
+          - **Soporte SK hynix PC711 desde el USB:** `PC711Probe.kext` habilitado y `NVMeFix` desactivado también en `config-install.plist` y `config-safe-vesa.plist`.
+          '@
 
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {

@@ -1,11 +1,11 @@
-# ThinkPad T14 Gen 2 Intel — macOS Sequoia 15.8.5 con Audio HDMI Nativo + Hotplug
+# ThinkPad T14 Gen 2 Intel — macOS Sequoia 15.8.5 con Audio HDMI Nativo + Hotplug + S3 Sleep
 
 [![macOS](https://img.shields.io/badge/macOS-Sequoia%2015.8.5%20(24H350)-blue.svg)]()
 [![OpenCore](https://img.shields.io/badge/OpenCore-1.0.8%20RELEASE-green.svg)]()
-[![WhateverXe](https://img.shields.io/badge/WhateverXe-0.9.0%20HDMI%20Audio-orange.svg)]()
+[![WhateverXe](https://img.shields.io/badge/WhateverXe-0.9.0%20HDMI%20%2B%20S3-orange.svg)]()
 [![HDMI Audio](https://img.shields.io/badge/HDMI%20Audio-48kHz%20Stereo%20%2B%20Hotplug-brightgreen.svg)]()
 
-Instalador todo-en-uno (**Windows `.exe` + Apple `.app`/`.dmg`**) y configuración **OpenCore 1.0.8 RELEASE** para **Lenovo ThinkPad T14 Gen 2 Intel** (`20W1`, Core i5-1145G7 / i5-1135G7 Tiger Lake-U, Intel Iris Xe `8086:9A49`), con un **módulo de kernel personalizado en `WhateverXe 0.9.0` que habilita Audio HDMI estéreo nativo (48 kHz) con Hotplug completo** (`-wex-tgl-hdmi-audio`).
+Instalador todo-en-uno (**Windows `.exe` + Apple `.app`/`.dmg`**) y configuración **OpenCore 1.0.8 RELEASE** para **Lenovo ThinkPad T14 Gen 2 Intel** (`20W1`, Core i5-1145G7 / i5-1135G7 Tiger Lake-U, Intel Iris Xe `8086:9A49`), con un **módulo de kernel personalizado en `WhateverXe 0.9.0` que habilita Audio HDMI estéreo nativo (48 kHz), Hotplug completo y Suspensión/Despertar S3 limpio al cerrar/abrir la tapa** (`-wex-tgl-hdmi-audio`).
 
 ---
 
@@ -15,8 +15,8 @@ Todo el proceso está empaquetado en **dos aplicaciones nativas** disponibles en
 
 | Plataforma | Descarga directa | Qué incluye dentro |
 |---|---|---|
-| **Windows 10 / 11** | [`ThinkPad-T14-Gen2-USB-Creator.exe`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v1.0.0/ThinkPad-T14-Gen2-USB-Creator.exe) | Formateo GPT FAT32 + descarga oficial de macOS Sequoia 15.8.x + EFI OpenCore 1.0.8 + SMBIOS único (`macserial.exe`) + `ThinkPad T14 Gen 2 Installer.app` listo en el USB |
-| **macOS** | [`ThinkPad-T14-Gen2-Installer-macOS.dmg`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v1.0.0/ThinkPad-T14-Gen2-Installer-macOS.dmg) | App nativa **`ThinkPad T14 Gen 2 Installer.app`** con autodetección de Fase 1 / Fase 2 en 1 clic, EFI completo con Audio HDMI + Hotplug, daemons ThinkPad y Modo Manual opcional |
+| **Windows 10 / 11** | [`ThinkPad-T14-Gen2-USB-Creator.exe`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v1.0.0/ThinkPad-T14-Gen2-USB-Creator.exe) | Formateo GPT FAT32 + descarga oficial de macOS Sequoia 15.8.x + EFI OpenCore 1.0.8 (`PC711Probe` activo desde el USB) + SMBIOS único (`macserial.exe`) + `ThinkPad T14 Gen 2 Installer.app` listo en el USB |
+| **macOS** | [`ThinkPad-T14-Gen2-Installer-macOS.dmg`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v1.0.0/ThinkPad-T14-Gen2-Installer-macOS.dmg) | App nativa **`ThinkPad T14 Gen 2 Installer.app`** con autodetección de Fase 1 / Fase 2 en 1 clic, EFI completo con Audio HDMI + Hotplug + S3 Sleep/Wake, respaldos seguros fuera de la partición EFI, daemons ThinkPad y Modo Manual opcional |
 
 ### Flujo completo en 3 pasos
 
@@ -33,8 +33,8 @@ Todo el proceso está empaquetado en **dos aplicaciones nativas** disponibles en
 
 3. **Terminar en macOS con la app nativa (1 clic por fase):**
    - Al entrar al escritorio de macOS por primera vez, abre el USB y ejecuta **`ThinkPad T14 Gen 2 Installer.app`** *(desde el USB FAT32 creado en Windows abre directo sin bloqueos de Gatekeeper)*.
-   - **Fase 1 (modo VESA inicial):** la app la detecta sola → pulsa **`Iniciar Fase 1 Automática`** (instala `WhateverXe-Graphics 0.4.6` y activa el EFI acelerado con Audio HDMI) → **apaga por completo y vuelve a encender**.
-   - **Fase 2 (ya con Metal / Iris Xe activo):** abre de nuevo **`ThinkPad T14 Gen 2 Installer.app`** → pulsa **`Iniciar Fase 2 Automática`** (instala solo lo pendiente: HiDPI 1080p, S3 Sleep puro, bloqueo anti-Tahoe, fix Bluetooth AX201, Bloq Mayús sin retraso, `t14fan`/`t14kbl` y copia el EFI definitivo al SSD interno **sin tocar Windows `EFI/Microsoft`** y conservando tu SMBIOS).
+   - **Fase 1 (modo VESA inicial):** la app la detecta sola → pulsa **`Iniciar Fase 1 Automática`** (instala `WhateverXe-Graphics 0.4.6` y activa el EFI acelerado con Audio HDMI + S3 Sleep) → **apaga por completo y vuelve a encender**.
+   - **Fase 2 (ya con Metal / Iris Xe activo):** abre de nuevo **`ThinkPad T14 Gen 2 Installer.app`** → pulsa **`Iniciar Fase 2 Automática`** (instala solo lo pendiente: HiDPI 1080p, S3 Sleep puro, bloqueo anti-Tahoe, fix Bluetooth AX201, Bloq Mayús sin retraso, `t14fan`/`t14kbl` y copia el EFI definitivo al SSD interno **sin tocar Windows `EFI/Microsoft`**, conservando tu SMBIOS validado y guardando respaldos en `/Library/Application Support/ThinkPadT14Hackintosh/EFI-Backups/` para no saturar la partición EFI de 200 MB).
    - *(Opcional: el botón inferior **`⚙ Modo Manual / Avanzado`** permite crear USBs, cambiar perfiles OpenCore o ejecutar diagnósticos manuales).*
 
 > **Si descargaste `ThinkPad-T14-Gen2-Installer-macOS.dmg` directo desde Chrome/Safari en macOS Sequoia 15:**  
@@ -53,19 +53,25 @@ Todo el proceso está empaquetado en **dos aplicaciones nativas** disponibles en
 |---|---|---|---|
 | **CPU** | Intel Core i5-1145G7 (Tiger Lake-U) | ✅ Completo | `CPUFriend` + `CPUFriendDataProvider` |
 | **iGPU** | Intel Iris Xe Graphics (`8086:9A49`) | ✅ Metal 2 + HW Decode H.264/HEVC | `WhateverXe 0.9.0` (custom) + `WhateverXe-Graphics 0.4.6` |
-| **Audio HDMI** | Intel Display Audio (`8086:2812`, DDI B Pin `0x06`) | ✅ **Estéreo 48 kHz + Hotplug** | `WhateverXe 0.9.0` (`-wex-tgl-hdmi-audio`) |
+| **Audio HDMI (puerto integrado)** | Intel Display Audio (`8086:2812`, DDI B Pin `0x06`) | ✅ **Estéreo 48 kHz + Hotplug + Re-armado tras S3** | `WhateverXe 0.9.0` (`-wex-tgl-hdmi-audio`) |
 | **Audio analógico** | Realtek ALC257 (`10EC:0257`) | ✅ Altavoces + Jack 3.5 mm | `AppleALC 1.9.8` (`layout-id = 97`) |
 | **Micrófono** | Intel SST DMIC | ✅ Activo | `IntelSSTDMIC 1.0.8` (`-sstdmiclayout=1`) |
-| **NVMe SSD** | SK hynix PC711 (`1C5C:174A`) | ✅ Estable (dual-boot Windows 11) | `PC711Probe.kext 1.8.2` |
+| **NVMe SSD** | SK hynix PC711 (`1C5C:174A`) | ✅ Estable desde instalación USB + dual-boot Windows 11 | `PC711Probe.kext 1.8.2` (`NVMeFix` desactivado) |
 | **Wi-Fi / BT** | Intel AX201 | ✅ WPA3 + AirDrop + BT nativo | `ForbiddenItlwm 0.8.0` + `BTLEAdvFixup` + `BlueToolFixup` |
 | **Lector microSD** | Realtek RTS522A (`10EC:522A`) | ✅ Activo | `RealtekCardReader` + `RealtekCardReaderFriend` |
-| **Ventilador / Teclado / Sleep** | EC ThinkPad + S3 puro | ✅ Silencioso y apagado rápido | `t14fan`, `t14kbl`, `SSDT-GPRW`, `pmset` S3 |
+| **Suspensión S3 (tapa) / Ventilador / Teclado** | EC ThinkPad + S3 puro (`Linux` en BIOS) | ✅ **Cierre/apertura de tapa limpio**, silencioso y apagado rápido | `WhateverXe` S3 PG3 hooks, `t14fan`, `t14kbl`, `SSDT-GPRW`, `pmset` |
+| **macOS Sequoia 15.8.5 (`24H350`)** | Ajustes del Sistema + actualizaciones OTA | ✅ Estable sin `SIGBUS` en Cryptex `os.dmg` | `RestrictEvents` (`revpatch=sbvmm`, `revcpu=0`) |
+
+### Limitaciones conocidas de hardware / plataforma
+- **Lector de huellas:** Touch ID requiere el coprocesador Secure Enclave de Apple (sin soporte en PC).
+- **Thunderbolt 4 PCIe:** macOS no enumera dispositivos Thunderbolt PCIe en Tiger Lake; USB 3.x y salida de video por USB-C sí funcionan.
+- **Hubs USB-C → HDMI baratos:** los hubs multipuerto que comparten solo 2 carriles DisplayPort con USB 3.0 en el PHY Dekel pueden mostrar líneas verdes o inestabilidad en el entrenamiento DP (`0xe00002bc`). Para máxima estabilidad en presentaciones/TV usa el **puerto HDMI nativo integrado** (DDI B) o un cable USB-C a DisplayPort/HDMI directo dedicado.
 
 ---
 
-## Ingeniería Inversa del Driver de Audio HDMI en Tiger Lake (Guía Manual para Desarrolladores)
+## Ingeniería Inversa del Driver de Audio HDMI + S3 en Tiger Lake (Guía Manual para Desarrolladores)
 
-> Todo lo anterior es 100% automático. Esta sección documenta **exclusivamente las herramientas, metodología y código fuente oculto (`.dev/`)** usados para resolver el Audio HDMI + Hotplug en Intel Tiger Lake (`WhateverXe` issues `#124`, `#181`, `#283`, `#296`, `#348`), con el fin de ayudar a otros desarrolladores a portarlo a otras versiones de macOS o placas Tiger Lake.
+> Todo lo anterior es 100% automático. Esta sección documenta **exclusivamente las herramientas, metodología y código fuente oculto (`.dev/`)** usados para resolver el Audio HDMI, el Hotplug y la Suspensión S3 en Intel Tiger Lake (`WhateverXe` issues `#124`, `#181`, `#283`, `#296`, `#348`), con el fin de ayudar a otros desarrolladores a portarlo a otras versiones de macOS o placas Tiger Lake.
 
 ### 1. Mapa del código clave oculto (`.dev/`)
 
@@ -73,7 +79,7 @@ Todo el código fuente del proyecto se mantiene ordenado dentro de la carpeta oc
 
 ```text
 .dev/
-├── hdmi-audio-driver/      # Módulo kernel -wex-tgl-hdmi-audio (C++/trampolines + parche kern_xe.cpp)
+├── hdmi-audio-driver/      # Módulo kernel -wex-tgl-hdmi-audio (C++/trampolines + S3 hooks + parche kern_xe.cpp)
 ├── whateverxe-patches/     # Parches HBR3 Type-C (4K@120Hz) y GPU Hang Recovery (RCS<->CCS)
 ├── acpi-sources/           # Fuentes .dsl de todos los SSDTs
 ├── daemons/                # Código C de t14fan, t14kbl y LaunchAgent de CapsLock
@@ -94,26 +100,30 @@ Para localizar offsets, firmas binarias y comportamiento de registros sin docume
      ```zsh
      # Listar símbolos relevantes en AppleHDA o el framebuffer TGL
      nm -m /System/Library/Extensions/AppleHDA.kext/Contents/MacOS/AppleHDA | grep -iE "HDMI|Widget_8086|EngineOutputDP|GroupFactory|NodeFactory"
+     nm -m /Library/Extensions/AppleIntelTGLGraphicsFramebuffer.kext/Contents/MacOS/AppleIntelTGLGraphicsFramebuffer | grep -iE "enablePowerWellPG|disablePowerWellPG|hwSaveState|hwRestoreState|hwDisableAudioBuffer"
 
      # Desensamblar una función específica para verificar instrucciones y crear firmas memcmp
      otool -tV /System/Library/Extensions/AppleHDA.kext/Contents/MacOS/AppleHDA | grep -A 60 "handleValidEDIDAction"
      ```
 2. **Referencia cruzada con el driver DRM de Linux (`i915`):**
-   - Comparación directa contra `drivers/gpu/drm/i915/display/intel_audio.c` e `intel_display_power.c` para el orden exacto de encendido de Power Well 3 (`PG3`), frecuencia de enlace iDisp (`AUD_FREQ_CNTRL 0x65900 = 0x8010`, 48 MHz) y `AUD_PIN_BUF_CTL (0x48414)`.
-3. **Inspección en vivo de estado del kernel y códec HDA (`ioreg`, `system_profiler`, `kmutil`):**
+   - Comparación directa contra `drivers/gpu/drm/i915/display/intel_audio.c` e `intel_display_power.c` para el orden exacto de encendido/apagado de Power Well 3 (`PG3`), frecuencia de enlace iDisp (`AUD_FREQ_CNTRL 0x65900 = 0x8010`, 48 MHz) y `AUD_PIN_BUF_CTL (0x48414)`.
+3. **Inspección en vivo de estado del kernel, suspensión S3 y códec HDA (`ioreg`, `system_profiler`, `pmset`, `kmutil`):**
    - El módulo expone contadores de telemetría en vivo directamente en `IORegistry` (`Root`) para depurar sin serial/kernel debugger:
      ```zsh
      ioreg -d1 -r -n Root | grep -E "TGLHdmi|TGLGpuRec"
      system_profiler SPAudioDataType
+     pmset -g log | grep -iE "Sleep|Wake|Failure" | tail -n 30
      kmutil showloaded | grep -iE "WhateverXe|AppleHDA"
      ```
    - Propiedades publicadas por `kern_tgl_hdmi_audio.hpp`:
      - `TGLHdmiDisBufReady` (`Yes` cuando `hwDisableAudioBuffer` está hookeado)
      - `TGLHdmiBufSkipCount` (veces que el enlace eléctrico iDisp se protegió al desenchufar HDMI)
+     - `TGLHdmiS3Ready` (`Yes` cuando los hooks S3 `hwSaveState` / `hwRestoreState` / `disablePowerWellPG` están activos)
+     - `TGLHdmiS3Log` (4 × `uint32` en little-endian: `saveCalls`, `restoreCalls`, `pg3Releases`, `pg3Reacquires`)
      - `TGLHdmiHotplugLog` (último estado tras reconexión: `vid=0x80862812`, `verb 0xF81=0x3`, pin sense `0x80000000`, `ret=0x0`)
      - `TGLHdmiEngineLog` y `TGLHdmiDpInitLog` (resultado de inicialización de `AppleHDAEngineOutputDP` y `AppleHDAHDMI_DPDriver`)
 
-### 3. Las 6 causas raíz descubiertas y sus hooks exactos (`macOS 15.8.5 / 24H350`)
+### 3. Las 7 causas raíz descubiertas y sus hooks exactos (`macOS 15.8.5 / 24H350`)
 
 | # | Causa raíz en hardware real | Hook / Registro resuelto en `.dev/hdmi-audio-driver/kern_tgl_hdmi_audio.hpp` |
 |---|---|---|
@@ -121,10 +131,13 @@ Para localizar offsets, firmas binarias y comportamiento de registros sin docume
 | **2** | **Carrera de reloj en PG3:** al activar PG3, el hardware reiniciaba `AUD_FREQ_CNTRL (0x65900)` de `0x8010` (48 MHz) a `0x9010` (96 MHz) durante el sondeo de `AppleHDAController`. | Hook síncrono en `AppleIntelPowerWell::enablePowerWellPG` (`+0x5BEDC`) que restaura `0x65900 = 0x8010` y `0x48414 |= 0x80000000` en **0 ms** + refcount de PG3. |
 | **3** | **Códec `0x80862812` y ruta DDI B ausentes en `AppleHDA 600.2`:** faltaba el mapeo **Convertidor `0x03` → Pin `0x06`**. | Parches verificados byte a byte (`memcmp`) en `GroupFactory` (`+0x4BE90`), `NodeFactory` (`+0x4E144`), verbo vendor `0x781` nodo `0x02` (`+0x7E81E`), ruta `0x03→0x06` (`+0x7E8BF/+0x7EA7D`) y DMA `engine+0x341` (`+0x5CC89`). |
 | **4** | **Bug del BIOS Lenovo (`N34ET72W`):** dejaba `ConfigurationDefault` (`verb 0xF1C`) del Pin `0x06` en `0x00000000` (`LineOut`, `case 0`), abortando `AppleHDAEngine::init` con `0xe00002bc`. | Hook en `AppleHDAWidget_80862805::init` (`+0x74CC8`) que reprograma Pin `0x06` a **`0x18560020`** (`Digital Other Out / HDMI`) vía `setConfigurationDefault` (`vtable[0x318]`). |
-| **5** | **Enlace iDisp cortado en desconexión:** `AppleIntelFramebufferController::hwDisableAudioBuffer()` (`+0x51ED6`) limpiaba `AUD_PIN_BUF_CTL (0x48414)` bit 31, dejando `kIOReturnTimeout (0xe00002d6)` permanente al reconectar. | Hook no-op en `hwDisableAudioBuffer()` (`+0x51ED6`) que mantiene `AUD_PIN_BUF_ENABLE = 1` en desconexiones en caliente. |
+| **5** | **Enlace iDisp cortado en desconexión:** `AppleIntelFramebufferController::hwDisableAudioBuffer()` (`+0x51ED6`) limpiaba `AUD_PIN_BUF_CTL (0x48414)` bit 31, dejando `kIOReturnTimeout (0xe00002d6)` permanente al reconectar. | Hook en `hwDisableAudioBuffer()` (`+0x51ED6`) que mantiene `AUD_PIN_BUF_ENABLE = 1` en desconexiones en caliente *(y cede paso normalmente durante suspensión S3)*. |
 | **6** | **Re-armado en Hotplug sin congelar WindowServer:** re-armar en callbacks de modeset causaba bloqueos; el códec debía despertarse en la ruta EDID de `AppleHDA`. | Hook no bloqueante (`< 0.5 ms`) en `AppleHDAHDMI_DPDriver::handleValidEDIDAction` (`vtable[0xBE0]`, `+0x47BC6`): `AFG 0x01 → D0`, `verb 0x781 = 0x03` (NID `0x02`), Conv `0x03` y Pin `0x06` en `D0` + `OUT_EN (0x40)` + unmute (`0x003=0xB000`). |
+| **7** | **Pantalla negra en Suspensión/Despertar S3 de tapa (`GFX0` `setPowerState`):** retener `PG3` con `counts[1..3] += 1` impedía que `disableDisplayEngine()` corriera al dormir y hacía que `enablePowerWellPG` (`cmpl $1`) omitiera `enableDisplayEngine()` al despertar. | Hooks en `hwSaveState` (`+0x51542`) —libera `PG3` vía `disablePowerWellPG(power, 3)` (`+0x5B366`) y permite apagar el buffer de audio en S3— y `hwRestoreState` (`+0x515EA`) —deja despertar `GFX0` con `counts[1..3] == 0` y lanza `postWakeRearmThread` (+1.5 s) para re-adquirir `PG3` y restaurar `0x65900`, `0x48414`, `CGCTL` y `TCSEL`. |
 
-> **Pool dedicado de trampolines (`kern_tgl_hdmi_tramp.cpp`):** usa su propia sección `__TEXT,__text` de 1024 B (**0 bytes** consumidos del pool de Lilu), evitando colisiones con `AppleALC`. Si una futura versión de macOS cambia los offsets, las validaciones `memcmp` omiten los parches de forma segura sin provocar kernel panic.
+> **Notas adicionales de estabilidad en macOS Sequoia 15.8.5 (`24H350`):**
+> - **Pool dedicado de trampolines (`kern_tgl_hdmi_tramp.cpp`):** usa su propia sección `__TEXT,__text` de 1024 B (**0 bytes** consumidos del pool de Lilu), evitando colisiones con `AppleALC`. Si una futura versión de macOS cambia los offsets, las validaciones `memcmp` omiten los parches de forma segura sin provocar kernel panic.
+> - **Fix `SIGBUS` / `APFS compressed data hash mismatch` en `Ajustes del Sistema`:** en Sequoia 15.8.5, el parche en memoria `cpuname` de `RestrictEvents` sobre `AppleSystemInfo.framework` conflictuaba con la verificación SHA-256 de bloques APFS del Cryptex sellado `os.dmg`. Los 4 perfiles `config*.plist` usan `revpatch=sbvmm` y `revcpu=0` (eliminando `revcpuname` de NVRAM), dejando *Ajustes del Sistema* 100% estable.
 
 ### 4. Compilación manual del driver `WhateverXe 0.9.0` (solo para desarrolladores)
 
