@@ -326,8 +326,27 @@ cmd_prepare_usb() {
     echo "Siguiente paso: arranca desde el USB, instala macOS Sequoia 15.8.x y, al entrar al escritorio por primera vez, abre este instalador en '2. Post-Instalación'."
 }
 
+install_hevc_encoder() {
+    local tarball="${POST_DIR}/XeHEVCEncoder-0.2.0.tar.gz"
+    local dest_dir="/Library/GPUBundles"
+    local dest_bundle="${dest_dir}/AppleIntelICLGraphicsVADriver.bundle"
+    if [[ ! -f "$tarball" ]]; then
+        log_warn "No se encontró ${tarball}; se omite XeHEVCEncoder."
+        return 0
+    fi
+    log_info "Instalando XeHEVCEncoder v0.2.0 (HEVC 8/10-bit HW Encode — MIT moliyu)..."
+    mkdir -p "$dest_dir"
+    rm -rf "$dest_bundle"
+    tar -xzf "$tarball" -C "$dest_dir"
+    chown -R root:wheel "$dest_bundle"
+    chmod -R a+rX,go-w "$dest_bundle"
+    codesign --force --sign - "$dest_bundle" >/dev/null 2>&1 || true
+    codesign --verify --deep --strict "$dest_bundle"
+    log_ok "XeHEVCEncoder v0.2.0 instalado en ${dest_bundle} (Apple HEVC HW 8/10-bit listo)."
+}
+
 # ------------------------------------------------------------------------------
-#  4. INSTALL-WEX-GRAPHICS — Fase 1: instalar WhateverXe-Graphics-0.4.6.pkg
+#  4. INSTALL-WEX-GRAPHICS — Fase 1: instalar WhateverXe-Graphics-0.4.6.pkg + XeHEVCEncoder
 # ------------------------------------------------------------------------------
 cmd_install_wex_graphics() {
     local local_pkg="${POST_DIR}/WhateverXe-Graphics-0.4.6.pkg"
@@ -349,6 +368,7 @@ cmd_install_wex_graphics() {
     log_info "Instalando paquete gráfico Metal/OpenGL para Tiger Lake..."
     installer -pkg "$use_pkg" -target /
     log_ok "WhateverXe-Graphics-0.4.6.pkg instalado correctamente."
+    install_hevc_encoder
     log_warn "Siguiente paso: haz clic en 'Activar EFI Acelerado + Audio HDMI' y luego APAGA por completo y vuelve a encender."
 }
 
@@ -630,13 +650,18 @@ cmd_diagnostics() {
     echo "[2] Gráficos (Intel Iris Xe / Metal)"
     system_profiler SPDisplaysDataType 2>/dev/null | grep -E "Chipset Model|Metal Support|Resolution|Online" | sed 's/^/    /' || true
     echo ""
-    echo "[3] Audio HDMI Nativo + Hotplug (WhateverXe -wex-tgl-hdmi-audio)"
+    echo "[3] Audio HDMI Nativo + Hotplug + S3 + HEVC HW (WhateverXe)"
     local hdmi_io
-    hdmi_io="$(ioreg -l -w0 2>/dev/null | grep -E 'TGLHdmiDisBufReady|TGLHdmiBufSkipCount|TGLHdmiHotplugLog|TGLHdmiEngineLog|TGLHdmiDpInitLog' || true)"
+    hdmi_io="$(ioreg -l -w0 2>/dev/null | grep -E 'TGLHdmiDisBufReady|TGLHdmiBufSkipCount|TGLHdmiS3Ready|TGLHdmiS3Log|TGLHdmiHotplugLog|WEXHEVCEncReady|TGLVDEncReady' || true)"
     if [[ -n "$hdmi_io" ]]; then
         echo "$hdmi_io" | sed 's/^[[:space:]]*/    /'
     else
         echo "    (Propiedades TGLHdmi* no presentes — verifica el boot-arg -wex-tgl-hdmi-audio)"
+    fi
+    if [[ -x "/Library/GPUBundles/AppleIntelICLGraphicsVADriver.bundle/Contents/MacOS/AppleIntelICLGraphicsVADriver" ]]; then
+        echo "    XeHEVCEncoder bundle: INSTALADO (/Library/GPUBundles/AppleIntelICLGraphicsVADriver.bundle)"
+    else
+        echo "    XeHEVCEncoder bundle: no instalado"
     fi
     echo "    Dispositivos de audio detectados:"
     system_profiler SPAudioDataType 2>/dev/null | grep -E "^        [A-Za-z]|Output Channels|Current SampleRate|Default Output Device|Output Source" | sed 's/^/  /' || true
@@ -705,7 +730,7 @@ cmd_auto_detect() {
     io_out="$(ioreg -l -w0 2>/dev/null || true)"
     pm_out="$(pmset -g custom 2>/dev/null || true)"
 
-    local chk_accel=0 chk_hdmi=0 chk_hidpi=0 chk_pmset=0 chk_antiupd=0 chk_bt=0 chk_caps=0 chk_daemons=0 chk_ssd=0
+    local chk_accel=0 chk_hdmi=0 chk_hevc_enc=0 chk_hidpi=0 chk_pmset=0 chk_antiupd=0 chk_bt=0 chk_caps=0 chk_daemons=0 chk_ssd=0
     local expected_sha=""
     if [[ -f "${EFI_SRC}/OC/Kexts/WhateverXe.kext/Contents/MacOS/WhateverXe" ]]; then
         expected_sha="$(shasum -a 256 "${EFI_SRC}/OC/Kexts/WhateverXe.kext/Contents/MacOS/WhateverXe" | awk '{print $1}')"
@@ -719,6 +744,11 @@ cmd_auto_detect() {
     # 2. Audio HDMI + Hotplug activo
     if [[ "$io_out" == *'"TGLHdmiDisBufReady" = Yes'* ]]; then
         chk_hdmi=1
+    fi
+
+    # 2b. Encoder HEVC 8/10-bit HW (XeHEVCEncoder)
+    if [[ -x "/Library/GPUBundles/AppleIntelICLGraphicsVADriver.bundle/Contents/MacOS/AppleIntelICLGraphicsVADriver" ]]; then
+        chk_hevc_enc=1
     fi
 
     # 3. HiDPI 1080p + DisplayResolutionEnabled
@@ -783,6 +813,7 @@ cmd_auto_detect() {
         button_label="▶ Iniciar Fase 1 Automática (Gráficos + EFI Acelerado)"
         pending_list+=("Instalar WhateverXe-Graphics 0.4.6" "Activar EFI acelerado + Audio HDMI")
     else
+        (( chk_hevc_enc == 0 )) && pending_list+=("Encoder HEVC 8/10-bit HW (XeHEVCEncoder)")
         (( chk_hidpi == 0 )) && pending_list+=("HiDPI 1080p")
         (( chk_pmset == 0 )) && pending_list+=("S3 Sleep puro")
         (( chk_antiupd == 0 )) && pending_list+=("Bloqueo anti-Tahoe")
@@ -825,6 +856,7 @@ cmd_auto_detect() {
     echo "PENDING_TEXT=${(j:, :)pending_list}"
     echo "CHK_ACCEL=${chk_accel}"
     echo "CHK_HDMI=${chk_hdmi}"
+    echo "CHK_HEVC_ENC=${chk_hevc_enc}"
     echo "HDMI_TEXT=${hdmi_txt}"
     echo "CHK_HIDPI=${chk_hidpi}"
     echo "CHK_PMSET=${chk_pmset}"
@@ -874,9 +906,10 @@ cmd_auto_phase2() {
     local det_out k v
     det_out="$(cmd_auto_detect)"
 
-    local chk_hidpi=1 chk_pmset=1 chk_antiupd=1 chk_bt=1 chk_caps=1 chk_daemons=1 chk_ssd=1 int_efi="" usb_dev=""
+    local chk_hevc_enc=1 chk_hidpi=1 chk_pmset=1 chk_antiupd=1 chk_bt=1 chk_caps=1 chk_daemons=1 chk_ssd=1 int_efi="" usb_dev=""
     while IFS='=' read -r k v; do
         case "$k" in
+            CHK_HEVC_ENC) chk_hevc_enc="$v" ;;
             CHK_HIDPI)    chk_hidpi="$v" ;;
             CHK_PMSET)    chk_pmset="$v" ;;
             CHK_ANTIUPD)  chk_antiupd="$v" ;;
@@ -888,6 +921,12 @@ cmd_auto_phase2() {
             USB_DEV)      usb_dev="$v" ;;
         esac
     done <<< "$det_out"
+
+    if [[ "$chk_hevc_enc" == "0" ]]; then
+        install_hevc_encoder
+    else
+        log_ok "XeHEVCEncoder v0.2.0 (HEVC 8/10-bit HW) ya estaba instalado."
+    fi
 
     local tasks=()
     [[ "$chk_hidpi" == "0" ]] && tasks+=("hidpi")

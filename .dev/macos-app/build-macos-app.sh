@@ -34,6 +34,7 @@ cp -R "${REPO_ROOT}/EFI" "${RES_DIR}/EFI"
 cp -R "${REPO_ROOT}/.dev/daemons/t14fan" "${RES_DIR}/post-install/"
 cp -R "${REPO_ROOT}/.dev/daemons/t14kbl" "${RES_DIR}/post-install/"
 cp -R "${REPO_ROOT}/.dev/daemons/launchagents" "${RES_DIR}/post-install/"
+cp "${REPO_ROOT}/.dev/hevc-encoder/XeHEVCEncoder-0.2.0.tar.gz" "${RES_DIR}/post-install/"
 
 echo "==> Firmando ad-hoc la app..."
 codesign --force --deep --sign - "$APP_DIR"

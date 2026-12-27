@@ -105,7 +105,8 @@ jobs:
             "ThinkPad T14 Gen 2 Installer.app/Contents/MacOS/ThinkPadT14Installer",
             "ThinkPad T14 Gen 2 Installer.app/Contents/Resources/t14-gui-installer.js",
             "ThinkPad T14 Gen 2 Installer.app/Contents/Resources/t14-gui-helper.sh",
-            "ThinkPad T14 Gen 2 Installer.app/Contents/Resources/AppIcon.icns"
+            "ThinkPad T14 Gen 2 Installer.app/Contents/Resources/AppIcon.icns",
+            "ThinkPad T14 Gen 2 Installer.app/Contents/Resources/post-install/XeHEVCEncoder-0.2.0.tar.gz"
           )) {
             if ($names -notcontains $req) {
               throw "Missing required embedded file: $req"
@@ -133,23 +134,24 @@ jobs:
           $dmg = "dist-macos/ThinkPad-T14-Gen2-Installer-macOS.dmg"
           $tag = "v1.0.0"
           $notes = @'
-          ## ThinkPad T14 Gen 2 Intel — Instaladores Todo-en-Uno (macOS Sequoia 15.8.x + Audio HDMI Nativo + Hotplug + S3 Sleep)
+          ## ThinkPad T14 Gen 2 Intel — Instaladores Todo-en-Uno (macOS Sequoia 15.8.x + Audio HDMI + S3 Sleep + HEVC 8/10-bit HW)
 
           ### 1. En Windows — `ThinkPad-T14-Gen2-USB-Creator.exe`
           Un único ejecutable sin dependencias (Windows 10/11):
           - Selecciona tu USB externo y formatea en **GPT + FAT32** (`MACINSTALL`, partición UEFI de 16 GB en USBs > 28 GB).
           - Descarga automáticamente **macOS Sequoia 15.8.x Recovery** desde Apple.
-          - Instala el **EFI OpenCore 1.0.8 + WhateverXe 0.9.0 (Audio HDMI + Hotplug + S3 Sleep)** con `PC711Probe.kext` activo desde el primer arranque y SMBIOS único (`MacBookPro16,2`) generado con `macserial.exe`.
+          - Instala el **EFI OpenCore 1.0.8 + WhateverXe 0.9.0 (Audio HDMI + Hotplug + S3 Sleep + `-wex-hevc-enc`)** con `PC711Probe.kext` activo desde el primer arranque y SMBIOS único (`MacBookPro16,2`) generado con `macserial.exe`.
           - Deja **`ThinkPad T14 Gen 2 Installer.app`** directamente en el USB listo para terminar todo al entrar en macOS.
 
           ### 2. En macOS — `ThinkPad-T14-Gen2-Installer-macOS.dmg`
-          Aplicación nativa de Apple (`ThinkPad T14 Gen 2 Installer.app`) con todo el EFI y daemons embebidos:
-          - **Modo Automático de 1 solo clic:** detecta automáticamente si vas en **Fase 1** (instala `WhateverXe-Graphics 0.4.6` + activa EFI acelerado), **Fase 2** (HiDPI, S3 Sleep puro, anti-Tahoe, Bluetooth, CapsLock, `t14fan`/`t14kbl` e instala EFI en el SSD interno protegiendo Windows `EFI/Microsoft`) o si ya está **Todo al día**.
+          Aplicación nativa de Apple (`ThinkPad T14 Gen 2 Installer.app`) con todo el EFI, `XeHEVCEncoder v0.2.0` y daemons embebidos:
+          - **Modo Automático de 1 solo clic:** detecta automáticamente si vas en **Fase 1** (instala `WhateverXe-Graphics 0.4.6` + `XeHEVCEncoder v0.2.0` + activa EFI acelerado), **Fase 2** (HiDPI, S3 Sleep puro, anti-Tahoe, Bluetooth, CapsLock, `t14fan`/`t14kbl`, verifica `XeHEVCEncoder` e instala EFI en el SSD interno protegiendo Windows `EFI/Microsoft`) o si ya está **Todo al día**.
           - **Respaldos fuera de la partición EFI de 200 MB:** guarda respaldos previos en `/Library/Application Support/ThinkPadT14Hackintosh/EFI-Backups/` y valida estrictamente el formato del SMBIOS antes de preservarlo.
           - Incluye **Modo Manual / Avanzado** en el botón inferior para crear USBs, elegir opciones o cambiar perfiles.
           - **Si descargaste el `.dmg` desde Chrome/Safari en macOS Sequoia 15:** arrastra la app a `Applications` y apruébala en *Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente*, o ejecuta en Terminal: `xattr -cr "/Applications/ThinkPad T14 Gen 2 Installer.app"`. *(Desde el USB FAT32 creado en Windows abre directo sin avisos).*
 
           ### Novedades y correcciones incluidas
+          - **QuickSync Hardware Encoding completo (H.264 + HEVC 8-bit y 10-bit HDR Main10 hasta 4K):** integra [`moliyu/XeHEVCEncoder v0.2.0`](https://github.com/moliyu/XeHEVCEncoder) (MIT) + `-wex-hevc-enc` en `WhateverXe.kext`, verificado en silicio real Tiger Lake-U (`0x9A49`, `-disablegfxfirmware`, Sequoia 15.8.5) con `Apple H.264 (HW)` y `Apple HEVC (HW)`.
           - **Suspensión/Despertar S3 al cerrar la tapa:** resuelta la pantalla negra al despertar (`GFX0` `setPowerState`) liberando `PG3` en `hwSaveState` y re-armando automáticamente el Audio HDMI tras `hwRestoreState` (`WhateverXe.kext` 0.9.0).
           - **Estabilidad de *Ajustes del Sistema* en macOS Sequoia 15.8.5:** resuelto el cierre `SIGBUS` (`APFS hash mismatch` en Cryptex `os.dmg`) ajustando `RestrictEvents` a `revpatch=sbvmm` / `revcpu=0`.
           - **Partición EFI de 200 MB protegida:** los respaldos `OC.backup-*` se mueven automáticamente fuera de la partición EFI para evitar errores `No space left on device`.
