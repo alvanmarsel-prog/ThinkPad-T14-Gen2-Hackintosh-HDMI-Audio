@@ -652,7 +652,7 @@ cmd_diagnostics() {
     echo ""
     echo "[3] Audio HDMI Nativo + Hotplug + S3 + HEVC HW (WhateverXe)"
     local hdmi_io
-    hdmi_io="$(ioreg -l -w0 2>/dev/null | grep -E 'TGLHdmiDisBufReady|TGLHdmiBufSkipCount|TGLHdmiS3Ready|TGLHdmiS3Log|TGLHdmiHotplugLog|WEXHEVCEncReady|TGLVDEncReady' || true)"
+    hdmi_io="$(ioreg -l -w0 2>/dev/null | grep -E 'TGLHdmiDisBufReady|TGLHdmiBufSkipCount|TGLHdmiS3Ready|TGLHdmiS3Log|TGLHdmiHotplugLog|WEXHEVCEncReady|WEXTGLVAPitchFixReady|WEXTGLVAPitchFixHits|TGLVDEncReady' || true)"
     if [[ -n "$hdmi_io" ]]; then
         echo "$hdmi_io" | sed 's/^[[:space:]]*/    /'
     else

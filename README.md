@@ -54,7 +54,7 @@ Todo el proceso está empaquetado en **dos aplicaciones nativas** disponibles en
 |---|---|---|---|
 | **CPU** | Intel Core i5-1145G7 (Tiger Lake-U) | ✅ Completo | `CPUFriend` + `CPUFriendDataProvider` |
 | **iGPU** | Intel Iris Xe Graphics (`8086:9A49`) | ✅ Metal 2 + HW Decode H.264/HEVC | `WhateverXe 0.9.0` (custom) + `WhateverXe-Graphics 0.4.6` |
-| **QuickSync HW Encode** | Intel Gen12 VDBOX / VDEnc + HCP | ✅ **H.264 (HW) + HEVC 8-bit y 10-bit Main10 (HW) hasta 4K** | `WhateverXe 0.9.0` (`-wex-hevc-enc`) + [`XeHEVCEncoder v0.2.0`](https://github.com/moliyu/XeHEVCEncoder) (MIT) |
+| **QuickSync HW Encode** | Intel Gen12 VDBOX / VDEnc + HCP | ✅ **H.264 (HW) nítido + HEVC 8-bit y 10-bit Main10 (HW) hasta 4K** | `WhateverXe 0.9.0` (`-wex-hevc-enc` + `-wex-tglva-pitch-fix`) + [`XeHEVCEncoder v0.2.0`](https://github.com/moliyu/XeHEVCEncoder) (MIT) |
 | **Audio HDMI (puerto integrado)** | Intel Display Audio (`8086:2812`, DDI B Pin `0x06`) | ✅ **Estéreo 48 kHz + Hotplug + Re-armado tras S3** | `WhateverXe 0.9.0` (`-wex-tgl-hdmi-audio`) |
 | **Audio analógico** | Realtek ALC257 (`10EC:0257`) | ✅ Altavoces + Jack 3.5 mm | `AppleALC 1.9.8` (`layout-id = 97`) |
 | **Micrófono** | Intel SST DMIC | ✅ Activo | `IntelSSTDMIC 1.0.8` (`-sstdmiclayout=1`) |
@@ -83,7 +83,7 @@ Todo el código fuente del proyecto se mantiene ordenado dentro de la carpeta oc
 .dev/
 ├── hdmi-audio-driver/      # Módulo kernel -wex-tgl-hdmi-audio (C++/trampolines + S3 hooks + parche kern_xe.cpp)
 ├── hevc-encoder/           # XeHEVCEncoder v0.2.0 (MIT, moliyu) + parche -wex-hevc-enc para Gen12 HEVC 8/10-bit HW
-├── whateverxe-patches/     # Parches HBR3 Type-C (4K@120Hz) y GPU Hang Recovery (RCS<->CCS)
+├── whateverxe-patches/     # Parches HBR3 Type-C (4K@120Hz), GPU Hang Recovery (RCS<->CCS) y H.264 Pitch-Fix (#235)
 ├── acpi-sources/           # Fuentes .dsl de todos los SSDTs
 ├── daemons/                # Código C de t14fan, t14kbl y LaunchAgent de CapsLock
 ├── macos-app/              # Código fuente de ThinkPad T14 Gen 2 Installer.app (Mach-O C + Cocoa JXA + icono)
@@ -171,6 +171,6 @@ python3 tools/build.py --release
 ## Créditos
 - **OpenCore / Acidanthera** (`OpenCore`, `Lilu`, `AppleALC`, `VirtualSMC`, `WhateverGreen`, `BlueToolFixup`).
 - **`b00t0x/WhateverXe`** y comunidad de los issues `#124`, `#181`, `#283`, `#296`, `#314` y `#348`.
-- **[`moliyu/XeHEVCEncoder`](https://github.com/moliyu/XeHEVCEncoder)** (`v0.2.0`, licencia MIT) por el codificador de espacio de usuario HuC-free Gen12 HEVC 8-bit y 10-bit Main10 (`Apple HEVC (HW)`) y la admisión `-wex-hevc-enc`, verificados aquí en Tiger Lake-U (`0x9A49`, `-disablegfxfirmware`, macOS Sequoia 15.8.5).
+- **[`moliyu/XeHEVCEncoder`](https://github.com/moliyu/XeHEVCEncoder)** (`v0.2.0`, licencia MIT) y parches `-wex-hevc-enc` / `-wex-tglva-pitch-fix` (`#235`, `#314`) para codificación Gen12 HEVC 8/10-bit Main10 (`Apple HEVC (HW)`) y corrección de bitrate/nitidez H.264 (`Apple H.264 (HW)` — reducción de 18× en sobreconsumo de bitrate), verificados aquí en Tiger Lake-U (`0x9A49`, `-disablegfxfirmware`, macOS Sequoia 15.8.5).
 - **`BrunoBBS/thinkpad-T14-Gen2-hackintosh`** por la base ACPI, `t14fan` y `t14kbl`.
 - **`ForbiddenItlwm` / `BTLEAdvFixup` / `IntelSSTDMIC` / `RealtekCardReader` / `PC711Probe`**.
