@@ -48,27 +48,72 @@ Todo el proceso está empaquetado en **dos aplicaciones nativas** disponibles en
 
 ---
 
-## Hardware verificado (`20W1S55C0M`, BIOS `N34ET72W 1.72`)
+## Informe Completo: Qué SÍ funciona y Qué NO funciona
 
-| Componente | Hardware real | Estado | Driver / Módulo |
+Verificado en hardware real (**Lenovo ThinkPad T14 Gen 2 Intel `20W1S55C0M`**, BIOS `N34ET72W 1.72`, Core i5-1145G7 Tiger Lake-U, Intel Iris Xe `8086:9A49`, SK hynix PC711 NVMe, macOS Sequoia `15.8.5 / 24H350`, OpenCore `1.0.8 RELEASE`) mediante el auditor profundo `.dev/tools/t14-audit.py` (**36/36 pruebas activas en verde, 0 fallos**):
+
+### ✅ Lo que SÍ funciona
+
+| Categoría | Funcionalidad | Estado | Módulo / Solución |
 |---|---|---|---|
-| **CPU** | Intel Core i5-1145G7 (Tiger Lake-U) | ✅ Completo | `CPUFriend` + `CPUFriendDataProvider` |
-| **iGPU** | Intel Iris Xe Graphics (`8086:9A49`) | ✅ Metal 2 + HW Decode H.264 / HEVC / **VP9 8 y 10-bit HDR** | `WhateverXe 0.9.0` (`-wex-vp9-vt`) + `WhateverXe-Graphics 0.4.6` + `Gen12Vp9Decoder` (AMFI-safe, bit-exact) |
-| **QuickSync HW Encode** | Intel Gen12 VDBOX / VDEnc + HCP | ✅ **H.264 (HW) nítido + HEVC 8-bit y 10-bit Main10 (HW) hasta 4K** | `WhateverXe 0.9.0` (`-wex-hevc-enc` + `-wex-tglva-pitch-fix`) + [`XeHEVCEncoder v0.2.0`](https://github.com/moliyu/XeHEVCEncoder) (MIT) |
-| **Bootloader & Auditoría** | OpenCore 1.0.8 OpenCanopy + Diagnóstico profundo | ✅ Tema **`PureMinimal`** (negro puro `#000000`, manzana Apple + logo Windows 11 blancos, transición directa a macOS) + Auditor profundo `t14-audit.py` | `EFI/OC/Resources/Image/PureMinimal` + botón *Diagnóstico* en la app |
-| **Audio HDMI (puerto integrado)** | Intel Display Audio (`8086:2812`, DDI B Pin `0x06`) | ✅ **Estéreo 48 kHz + Hotplug + Re-armado tras S3** | `WhateverXe 0.9.0` (`-wex-tgl-hdmi-audio`) |
-| **Audio analógico** | Realtek ALC257 (`10EC:0257`) | ✅ Altavoces + Jack 3.5 mm | `AppleALC 1.9.8` (`layout-id = 97`) |
-| **Micrófono** | Intel SST DMIC | ✅ Activo | `IntelSSTDMIC 1.0.8` (`-sstdmiclayout=1`) |
-| **NVMe SSD** | SK hynix PC711 (`1C5C:174A`) | ✅ Estable desde instalación USB + dual-boot Windows 11 | `PC711Probe.kext 1.8.2` (`NVMeFix` desactivado) |
-| **Wi-Fi / BT** | Intel AX201 | ✅ WPA3 + AirDrop + BT nativo | `ForbiddenItlwm 0.8.0` + `BTLEAdvFixup` + `BlueToolFixup` |
-| **Lector microSD** | Realtek RTS522A (`10EC:522A`) | ✅ Activo | `RealtekCardReader` + `RealtekCardReaderFriend` |
-| **Suspensión S3 (tapa) / Ventilador / Teclado** | EC ThinkPad + S3 puro (`Linux` en BIOS) | ✅ **Cierre/apertura de tapa limpio**, silencioso y apagado rápido | `WhateverXe` S3 PG3 hooks, `t14fan`, `t14kbl`, `SSDT-GPRW`, `pmset` |
-| **macOS Sequoia 15.8.5 (`24H350`)** | Ajustes del Sistema + actualizaciones OTA | ✅ Estable sin `SIGBUS` en Cryptex `os.dmg` | `RestrictEvents` (`revpatch=sbvmm`, `revcpu=0`) |
+| **Gráficos y Pantalla** | Aceleración Metal 2 completa + pantalla interna 1080p HiDPI nítida | ✅ Completo | `WhateverXe 0.9.0` + `WhateverXe-Graphics 0.4.6` + Override HiDPI |
+| **HW Decode (Reproducción)** | **H.264**, **HEVC 8/10-bit HDR** y **VP9 8/10-bit HDR** por hardware en VideoToolbox (YouTube 4K/HDR, Chrome, IINA, VLC; Safari intacto con AMFI) | ✅ Completo (bit-exact) | `WhateverXe` (`-wex-vp9-vt`) + `Gen12Vp9Decoder` en bundle unificado `AppleIntelICLGraphicsVADriver.bundle` |
+| **HW Encode (Exportación / Grabación)** | **H.264 (HW)** nítido sin exceso de bitrate + **HEVC 8-bit y 10-bit Main10 HDR (HW)** hasta **4K UHD** | ✅ Completo | `WhateverXe` (`-wex-hevc-enc` + `-wex-tglva-pitch-fix`) + [`XeHEVCEncoder v0.2.0`](https://github.com/moliyu/XeHEVCEncoder) |
+| **Salida de Video HDMI** | Puerto HDMI integrado (DDI B) 1080p/4K + override RGB-only (sin tinte verdoso YCbCr) + recuperación de GPU hang (`RCS↔CCS`) | ✅ Completo | `WhateverXe 0.9.0` + `DisplayVendorID` RGB-only |
+| **Audio HDMI Nativo** | Estéreo 48 kHz por HDMI integrado + **Hotplug** (conectar/desconectar sin congelar ni perder audio) + re-armado automático tras S3 | ✅ Completo | `WhateverXe 0.9.0` (`-wex-tgl-hdmi-audio`, 31 parches AppleHDA + hooks PG3) |
+| **Audio Analógico y Micrófono** | Altavoces internos, jack 3.5 mm (`ALC257`) y micrófono interno digital | ✅ Completo | `AppleALC 1.9.8` (`layout-id = 97`) + `IntelSSTDMIC 1.0.8` (`-sstdmiclayout=1`) |
+| **Energía, Suspensión S3 y Térmica** | Suspensión/despertar **S3 puro al cerrar/abrir tapa** sin pantalla negra, apagado rápido, control de ventilador, teclado retroiluminado y Bloq Mayús sin retraso | ✅ Completo | `WhateverXe` S3 PG3 hooks, `pmset` S3, `SSDT-GPRW`, `t14fan`, `t14kbl`, `CPUFriend`, `YogaSMC` |
+| **Conectividad** | Wi-Fi Intel AX201 (WPA3, AirDrop) y Bluetooth AX201 estable | ✅ Completo | `ForbiddenItlwm 0.8.0` + `BTLEAdvFixup` + `BlueToolFixup` |
+| **Almacenamiento y Lector SD** | NVMe SK hynix PC711 en dual-boot con Windows 11 + lector microSD Realtek RTS522A | ✅ Completo | `PC711Probe.kext 1.8.2` (`NVMeFix` off) + `RealtekCardReader` / `RealtekCardReaderFriend` |
+| **Sistema, Bootloader y Auditoría** | macOS Sequoia 15.8.5 sin crashes en *Ajustes del Sistema* (`SIGBUS` resuelto), bloqueo anti-Tahoe, arranque OpenCore **`PureMinimal`** (`#000000` + logos Apple/Windows blancos) y auditor profundo `t14-audit.py` | ✅ Completo | `RestrictEvents` (`revpatch=sbvmm`, `revcpu=0`), `EFI/OC/Resources/Image/PureMinimal`, app nativa 1 clic |
 
-### Limitaciones conocidas de hardware / plataforma
-- **Lector de huellas:** Touch ID requiere el coprocesador Secure Enclave de Apple (sin soporte en PC).
-- **Thunderbolt 4 PCIe:** macOS no enumera dispositivos Thunderbolt PCIe en Tiger Lake; USB 3.x y salida de video por USB-C sí funcionan.
-- **Hubs USB-C → HDMI baratos:** los hubs multipuerto que comparten solo 2 carriles DisplayPort con USB 3.0 en el PHY Dekel pueden mostrar líneas verdes o inestabilidad en el entrenamiento DP (`0xe00002bc`). Para máxima estabilidad en presentaciones/TV usa el **puerto HDMI nativo integrado** (DDI B) o un cable USB-C a DisplayPort/HDMI directo dedicado.
+### ❌ Lo que NO funciona (limitaciones físicas o de arquitectura Apple)
+
+| Componente | Estado | Razón técnica real |
+|---|---|---|
+| **Lector de huellas (Touch ID)** | ❌ No soportado | Touch ID exige el coprocesador Apple Secure Enclave; imposible en hardware PC. |
+| **Thunderbolt 4 PCIe** | ❌ No enumerado | macOS no tiene drivers para controladores Thunderbolt 4 integrados de Intel Tiger Lake. USB 3.x por USB-C y salida de video directa USB-C sí funcionan. |
+| **Hubs multipuerto USB-C → HDMI baratos** | ⚠️ Inestable | Los hubs que multiplexan USB 3.0 + video en solo 2 carriles DisplayPort sobre el PHY Dekel pueden fallar al entrenar (`0xe00002bc`) o mostrar interferencias verdes. Usa el **HDMI integrado** (DDI B) o un cable directo dedicado USB-C → HDMI/DisplayPort. |
+| **Metal 3 y Apple Intelligence** | ❌ No soportado | Exclusivos de Apple Silicon y GPUs más recientes con soporte Metal 3 en macOS. |
+| **Decodificación AV1 por hardware** | ❌ Solo CPU (SW) | Aunque Tiger Lake tiene bloque AV1 en Linux/Windows, Apple nunca incluyó un backend GVA/AVD de AV1 para Intel en macOS; la reproducción AV1 corre por CPU sin problema. |
+
+---
+
+## Grandes Logros de Ingeniería (Qué fallaba, Cómo lo resolvimos y Métricas)
+
+Este proyecto supera **5 barreras técnicas históricas** de Intel Tiger Lake (11ª gen, Gen12) en macOS que normalmente obligaban a renunciar a audio HDMI, suspensión S3, aceleración de video moderna o estabilidad de Safari/AMFI:
+
+### 1. Audio HDMI Nativo (48 kHz) + Hotplug + Suspensión S3 sin pantalla negra (`-wex-tgl-hdmi-audio`)
+- **El problema:** en Tiger Lake (`WhateverXe` issues `#124`, `#181`, `#283`, `#296`, `#348`), el códec Intel Display Audio (`8086:2812`) no respondía en macOS, el BIOS de Lenovo dejaba el Pin `0x06` sin configurar (`0x00000000`), al desconectar el cable el driver apagaba eléctricamente el bus iDisp impidiendo reconectar, y retener el Power Well 3 (`PG3`) rompía el despertar S3 dejando la pantalla en negro (`GFX0 setPowerState`).
+- **Cómo lo resolvimos:** ingeniería inversa directa sobre `AppleHDA 600.2` y `AppleIntelTGLGraphicsFramebuffer 16.0.0` (contrastada con Linux `i915`), implementada en un módulo modular con su propia sección de trampolines de 1024 B (**0 bytes consumidos del pool de Lilu**) y 31 parches verificados por firma `memcmp`:
+  1. Limpieza de `CGCTL (0x48)` bit 6 (`MISCBDCGE`) y `TCSEL = 7` en `HDEF`.
+  2. Hook en `enablePowerWellPG` para restaurar al instante `AUD_FREQ_CNTRL (0x65900 = 0x8010, 48 MHz)` y `AUD_PIN_BUF_CTL (0x48414)`.
+  3. Inyección de la ruta Convertidor `0x03 → Pin 0x06` (DDI B) + reprogramación del Pin `0x06` a `0x18560020` (`Digital Other Out / HDMI`) en `AppleHDAWidget_80862805::init`.
+  4. Protección de `hwDisableAudioBuffer()` en hotplug + re-armado no bloqueante (`< 0.5 ms`) en `AppleHDAHDMI_DPDriver::handleValidEDIDAction`.
+  5. Hooks S3 en `hwSaveState` / `hwRestoreState` que liberan limpiamente `PG3` antes de dormir y lanzan `postWakeRearmThread` (+1.5 s) al despertar para devolver el audio HDMI sin bloquear `GFX0`.
+- **Resultado verificado:** `TGLHdmiPatches = 31`, `TGLHdmiDisBufReady = Yes`, `TGLHdmiPinReady = Yes`, `TGLHdmiS3Ready = Yes`, audio 48 kHz estéreo inmediato, hotplug infinito sin cuelgues y cierre/apertura de tapa S3 limpio.
+
+### 2. Decodificación VP9 8-bit y 10-bit HDR por Hardware 100% AMFI-Safe sin afectar Safari (`-wex-vp9-vt` + `Gen12Vp9Decoder`)
+- **El problema:** `AppleIntelTGLGraphicsVADriver.bundle` no incluye soporte de decodificación VP9. Las soluciones existentes en la comunidad parchean el binario de `AppleIntelTGLGraphicsVADriver` en disco, lo cual **rompe la firma de la CA de WhateverXe**, rompe AMFI y deja inutilizable la decodificación de video en Safari (`com.apple.WebKit.GPU`, que exige validación de librerías estricta).
+- **Cómo lo resolvimos (arquitectura limpia en 2 capas):**
+  - **Capa Kernel (`WhateverXe.kext`, `-wex-vp9-vt`):** publica `IOGVAXDecode="2"` e `IOGVAVP9Decode="2"` e instala un hook en `IORegistryEntry::copyProperty(const char *)` (verificado sin instrucciones RIP-relativas en el prólogo de XNU Sequoia `24H350`) que retorna `"AppleIntelICLGraphicsVADriver"` para la clave `"IODVDBundleName"` **exclusivamente cuando el proceso solicitante es `VTDecoderXPCService`** (servicio oficial de VideoToolbox que posee el entitlement `disable-library-validation`). Todos los demás procesos —incluido Safari (`com.apple.WebKit.GPU`)— siguen recibiendo `"AppleIntelTGLGraphicsVADriver"` firmado intacto.
+  - **Capa Usuario (`Gen12Vp9Decoder` dentro del bundle unificado `/Library/GPUBundles/AppleIntelICLGraphicsVADriver.bundle`):** anuncia la capacidad AVD `{funcType=1, capMask=0x1000}` clonada de HEVC Decode, intercepta los contextos VP9 y programa directamente el motor **Gen12 HCP** sobre **VCS0 vía `IOAccelerator`** con su propio pool DPB Tile-Y de 9 buffers (manejo nativo de cambios de resolución mid-stream, sincronización coherente de tablas de probabilidad `vp9prob.c`, fence síncrono sin carreras en VCS dual y detiling rápido OWord 16B hacia el `IOSurface` de salida `420v` NV12 / `x420` P010). Cero offsets privados de `AppleIntelTGLGraphicsVADriver`.
+- **Resultado verificado en VideoToolbox real:** `VTIsHardwareDecodeSupported('vp09') = 1`, `UsingHardwareAcceleratedVideoDecoder = 1`, **10/10 cuadros bit-exact MD5** en VP9 Profile 0 (8-bit `420v`) y **10/10 cuadros bit-exact MD5** en VP9 Profile 2 (10-bit HDR `x420` P010) contra los hashes oficiales de Google `libvpx`, manteniendo el aislamiento AMFI de Safari al 100%.
+
+### 3. Codificación QuickSync HEVC 8-bit y 10-bit HDR Main10 hasta 4K sin HuC (`-wex-hevc-enc` + `XeHEVCEncoder v0.2.0`)
+- **El problema:** con `-disablegfxfirmware` (necesario en Tiger Lake bajo macOS), el firmware HuC no está cargado y `AppleIntelTGLGraphicsVADriver` no expone codificación HEVC por hardware (`Apple HEVC (HW)`).
+- **Cómo lo resolvimos:** integramos [`moliyu/XeHEVCEncoder v0.2.0`](https://github.com/moliyu/XeHEVCEncoder) (MIT) en el mismo bundle proxy unificado `/Library/GPUBundles/AppleIntelICLGraphicsVADriver.bundle` junto con la admisión `-wex-hevc-enc` (`IOGVAHEVCEncode="2"`, `IOGVACodec="Gen11"`), impulsando directamente el pipeline Gen12 **VDEnc + HCP** sin necesidad de HuC y reescribiendo el SPS a CTB 64×64 para compatibilidad total con `AppleGVAHEVCEncoder`.
+- **Resultado verificado en silicio real (`0x9A49`):** **7/7 vectores de prueba superados** (`165–251 fps` en 1080p 8-bit, `87 fps` en 10-bit HDR Main10, 4K UHD funcional, `~47–51 dB PSNR`, 0 errores) y **4/4 pruebas en vivo de VideoToolbox** (`Apple HEVC (HW)` registrado).
+
+### 4. Corrección de Bitrate y Nitidez en H.264 HW (`-wex-tglva-pitch-fix`, mejora de 18×)
+- **El problema:** el encoder H.264 HW nativo de `AppleIntelTGLGraphics.kext` sufría un bug donde el kernel escribía un `SurfacePitch` duplicado (`WhateverXe #235`), generando archivos borrosos y con bitrate descontrolado.
+- **Cómo lo resolvimos:** portamos y verificamos las 5 firmas binarias de `-wex-tglva-pitch-fix` contra `AppleIntelTGLGraphics.kext`, sanitizando el pitch en caliente antes del envío a VDBOX.
+- **Resultado verificado en vivo:** `WEXTGLVAPitchFixReady = Yes`, contador activo (`WEXTGLVAPitchFixHits > 470` por sesión); en 30 cuadros H.264 1080p +B el tamaño cayó de **`414,341 B` a `23,095 B`** (**reducción de 17.9× en sobreconsumo de bitrate**, 0 errores y salto inmediato de nitidez).
+
+### 5. Estabilidad Sequoia 15.8.5, Bootloader `PureMinimal` y Auditor Profundo (`t14-audit.py`)
+- **Fix `SIGBUS` en *Ajustes del Sistema*:** identificamos que el parche `cpuname` de `RestrictEvents` alteraba páginas de `AppleSystemInfo.framework` dentro del Cryptex sellado `os.dmg`, disparando `APFS compressed data hash mismatch`. Al estandarizar `revpatch=sbvmm` y `revcpu=0` en los 4 perfiles `config*.plist`, el fallo desapareció por completo (0 crashes).
+- **Tema OpenCore `PureMinimal` (`464 KB` vs `7.6 MB`):** generado programáticamente con CoreGraphics (`.dev/tools/gen_minimal_theme.m`) sobre fondo negro puro `#000000` (`DefaultBackgroundColor = 00000000`, sin `background.icns`) con manzana Apple blanca y logo Windows 11 blanco del mismo peso óptico para una transición fluida hacia la manzana de carga de macOS, liberando además 7+ MB en la partición EFI de 200 MB.
+- **Auditor Profundo `t14-audit.py`:** herramienta de verificación integral integrada en el botón *Diagnóstico* de `ThinkPad T14 Gen 2 Installer.app` que audita en segundos OpenCore, NVRAM, kexts, logs de crashes/GPU Restarts, telemetría `WhateverXe`, EDID YCbCr, firmas de `GPUBundles`, pruebas reales de VideoToolbox (H.264/HEVC/VP9), aislamiento Safari/AMFI, S3, térmica, Wi-Fi/BT, disco y bloqueo anti-Tahoe.
 
 ---
 
@@ -173,5 +218,6 @@ python3 tools/build.py --release
 - **OpenCore / Acidanthera** (`OpenCore`, `Lilu`, `AppleALC`, `VirtualSMC`, `WhateverGreen`, `BlueToolFixup`).
 - **`b00t0x/WhateverXe`** y comunidad de los issues `#124`, `#181`, `#283`, `#296`, `#314` y `#348`.
 - **[`moliyu/XeHEVCEncoder`](https://github.com/moliyu/XeHEVCEncoder)** (`v0.2.0`, licencia MIT) y parches `-wex-hevc-enc` / `-wex-tglva-pitch-fix` (`#235`, `#314`) para codificación Gen12 HEVC 8/10-bit Main10 (`Apple HEVC (HW)`) y corrección de bitrate/nitidez H.264 (`Apple H.264 (HW)` — reducción de 18× en sobreconsumo de bitrate), verificados aquí en Tiger Lake-U (`0x9A49`, `-disablegfxfirmware`, macOS Sequoia 15.8.5).
+- **[`rodgod-rr/XeVP9`](https://github.com/rodgod-rr/XeVP9)** (MIT), **Intel `intel-media-driver`** (MIT) y **Google `libvpx`** (BSD) por la referencia de comandos HCP Gen12, tablas de probabilidad y cuantización 8/10-bit usadas en nuestro `Gen12Vp9Decoder` standalone y AMFI-safe.
 - **`BrunoBBS/thinkpad-T14-Gen2-hackintosh`** por la base ACPI, `t14fan` y `t14kbl`.
 - **`ForbiddenItlwm` / `BTLEAdvFixup` / `IntelSSTDMIC` / `RealtekCardReader` / `PC711Probe`**.
