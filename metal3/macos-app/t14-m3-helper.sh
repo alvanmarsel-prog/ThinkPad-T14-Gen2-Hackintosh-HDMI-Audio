@@ -1,8 +1,7 @@
 #!/bin/zsh
 # ==============================================================================
-#  t14-m3-helper.sh — Motor Post-Instalación ThinkPad T14 Gen 2 Metal 3 (v3.0.0)
-#  Intel Xe Metal 3 (98/98 PASS) + Object/Mesh Shaders + Pipe B HW Cursor +
-#  XeGfxHdmiAudio v1.1.0 + S3 Sleep + AMFIAnchor (AMFI ON)
+#  t14-m3-helper.sh — Instalador Post-Instalación ThinkPad T14 Gen 2 (Metal 3)
+#  Intel Xe Metal 3 + Cursor HW HDMI Pipe B + Audio HDMI + S3 + AMFIAnchor
 # ==============================================================================
 set -euo pipefail
 export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -15,7 +14,6 @@ TOOLS_SRC="${RES_DIR}/tools"
 STATE_DIR="/Library/Application Support/ThinkPadT14Metal3"
 SIGN_DIR="/Library/Application Support/XeGfx Setup Signing"
 BACKUP_ROOT="/Library/XeGfx-G15/backup"
-RELEASE_URL="https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v3.0.0-metal3/XeGfx-Metal3-Binaries-v3.0.0.tar.gz"
 EXPECTED_XLATE_SHA="86999899553ab54b1bf5ac7602b97d26a8f5453b0449086123f79dddf8d6b176"
 
 log_info() { echo "[INFO] $*"; }
@@ -167,32 +165,36 @@ find_payload_dir() {
 ensure_payload() {
     local p
     if p="$(find_payload_dir)"; then
-        log_ok "Paquete offline encontrado: $p"
+        log_ok "Drivers Metal 3 listos en: $p"
         PAYLOAD_DIR="$p"
         return 0
     fi
-    # Check local tarball beside app or USB
-    local tgz=""
-    for tgz in \
-        "${APP_PARENT}/XeGfx-Metal3-Binaries-v3.0.0.tar.gz" \
-        /Volumes/*/XeGfx-Metal3-Binaries-v3.0.0.tar.gz; do
-        [[ -f "$tgz" ]] && break
-        tgz=""
+    # Buscar archivo integrado dentro de la propia .app (100% todo-en-uno offline)
+    local arc=""
+    for arc in \
+        "${RES_DIR}/XeGfx-Metal3-Binaries.tar.xz" \
+        "${RES_DIR}/XeGfx-Metal3-Binaries.tar.gz" \
+        "${APP_PARENT}/XeGfx-Metal3-Binaries.tar.xz" \
+        "${APP_PARENT}/XeGfx-Metal3-Binaries.tar.gz" \
+        /Volumes/*/XeGfx-Metal3-Binaries.tar.xz \
+        /Volumes/*/XeGfx-Metal3-Binaries.tar.gz; do
+        [[ -f "$arc" ]] && break
+        arc=""
     done
-    mkdir -p "$STATE_DIR"
-    if [[ -z "$tgz" ]]; then
-        tgz="${STATE_DIR}/XeGfx-Metal3-Binaries-v3.0.0.tar.gz"
-        log_info "Descargando binarios XeGfx Metal 3 (v3.0.0-metal3) desde GitHub Releases..."
-        curl -fL --retry 3 --connect-timeout 20 "$RELEASE_URL" -o "$tgz.part"
-        mv -f "$tgz.part" "$tgz"
-    else
-        log_info "Extrayendo archivo local: $tgz"
+    if [[ -z "$arc" ]]; then
+        log_err "No se encontró el paquete de drivers integrado dentro de la app. Descarga de nuevo ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg desde Releases."
+        return 1
     fi
+    mkdir -p "$STATE_DIR"
+    log_info "Extrayendo drivers Metal 3 integrados (esto tarda unos segundos)..."
     rm -rf "${STATE_DIR}/XeGfx-Metal3-Payload"
-    tar -xzf "$tgz" -C "$STATE_DIR"
-    p="$(find_payload_dir)" || { log_err "Paquete descargado incompleto en ${STATE_DIR}"; return 1; }
+    case "$arc" in
+        *.tar.xz) tar -xJf "$arc" -C "$STATE_DIR" ;;
+        *)        tar -xzf "$arc" -C "$STATE_DIR" ;;
+    esac
+    p="$(find_payload_dir)" || { log_err "El paquete extraído en ${STATE_DIR} está incompleto."; return 1; }
     PAYLOAD_DIR="$p"
-    log_ok "Paquete Metal 3 listo en: $PAYLOAD_DIR"
+    log_ok "Drivers Metal 3 listos en: $PAYLOAD_DIR"
 }
 
 setup_amfi_anchor_ca() {

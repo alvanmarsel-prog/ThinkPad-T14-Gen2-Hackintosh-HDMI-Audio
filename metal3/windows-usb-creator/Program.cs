@@ -634,30 +634,7 @@ namespace ThinkPadT14Metal3UsbCreator
             Log("[OK] Guardado config-acelerado.plist (XeGfx Metal 3 + Cursor HW HDMI + Audio HDMI v1.1.0) listo para Fase 2.");
             if (includePostInstall)
             {
-                Log($"[OK] App nativa Metal 3 de macOS copiada en {appDest}");
-                try
-                {
-                    string exeDir = AppDomain.CurrentDomain.BaseDirectory;
-                    string localPayload = Path.Combine(exeDir, "XeGfx-Metal3-Payload");
-                    string localTar = Path.Combine(exeDir, "XeGfx-Metal3-Binaries-v3.0.0.tar.gz");
-                    if (Directory.Exists(localPayload))
-                    {
-                        Log("Detectado paquete offline XeGfx-Metal3-Payload junto al .exe — copiando al USB...");
-                        string dstPayload = Path.Combine(usbRoot, "XeGfx-Metal3-Payload");
-                        foreach (string dirPath in Directory.GetDirectories(localPayload, "*", SearchOption.AllDirectories))
-                            Directory.CreateDirectory(dirPath.Replace(localPayload, dstPayload));
-                        foreach (string filePath in Directory.GetFiles(localPayload, "*.*", SearchOption.AllDirectories))
-                            File.Copy(filePath, filePath.Replace(localPayload, dstPayload), true);
-                        Log("[OK] Paquete offline XeGfx-Metal3-Payload copiado al USB (instalación 100% sin internet).");
-                    }
-                    else if (File.Exists(localTar))
-                    {
-                        Log("Detectado XeGfx-Metal3-Binaries-v3.0.0.tar.gz junto al .exe — copiando al USB...");
-                        File.Copy(localTar, Path.Combine(usbRoot, "XeGfx-Metal3-Binaries-v3.0.0.tar.gz"), true);
-                        Log("[OK] Binarios offline copiados al USB.");
-                    }
-                }
-                catch (Exception ex) { Log("[AVISO] No se pudo copiar payload offline opcional: " + ex.Message); }
+                Log($"[OK] App nativa Metal 3 de macOS (todo incluido) copiada en {appDest}");
             }
         }
 
