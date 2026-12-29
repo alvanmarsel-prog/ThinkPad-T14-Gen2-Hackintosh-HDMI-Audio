@@ -1,0 +1,50 @@
+=== PHASE 14 FINAL CERTIFICATION: XeGfx v0.3.2-beta.2 (7A9984D4) + XeGfxIntelFB C9638B0A (0xFEF00000) POST-S3 (2026-12-29 14:33:53 -0600) ===
+kern.boottime: { sec = 1798576243, usec = 40301 } Tue Dec 29 14:30:43 2026
+debug.xegfx_stage: 7
+debug.xegfx_revive: 3
+debug.xegfx_pm_info: up | downs 1 ups 1 refused 0 lost 0 wedged 0 last 0 | down 12 ms up 4 ms answered 0 ms | ggtt ranges 101 pages 27887 written back 0 | users 3 in exec 0 | given up: back 0 not back 0
+debug.xeaccel_iop_fail: 0
+debug.xeaccel_vt_hints: 23
+debug.xeaccel_iop_xe_flip_pause: 1
+debug.xeaccel_iop_xe_flip_pauses: 19
+debug.xefb_power: 229455
+--- KERNEL WAKE LOG ---
+Timestamp               Ty Process[PID:TID]
+2026-12-29 14:30:50.114 Df kernel[0:7bf] (XeGfxIntelFB) XeGfxIntelFB: power: DMC 2.12 loaded (4460 words)
+2026-12-29 14:30:50.148 Df kernel[0:878] (XeGfx) drmn0: [drm] GT0: HuC: authenticated for all workloads
+2026-12-29 14:30:50.149 Df kernel[0:878] (XeGfx) drmn0: [drm] GT0: GUC: submission enabled
+2026-12-29 14:30:50.149 Df kernel[0:878] (XeGfx) drmn0: [drm] GT0: GUC: SLPC enabled
+2026-12-29 14:30:50.149 Df kernel[0:878] (XeGfx) drmn0: [drm] GT0: GUC: RC enabled
+2026-12-29 14:33:25.052 Df kernel[0:29c0] (XeGfxIntelFB) XeGfxIntelFB: power: DMC 2.12 loaded (4460 words)
+2026-12-29 14:33:25.052 Df kernel[0:29c0] (XeGfxIntelFB) XeGfxIntelFB: power: display core back from DC9, wells 000000ff cdclk c0000009/00380158 dbuf c060c000 c060c000, err 0
+2026-12-29 14:33:25.311 Df kernel[0:29c0] (XeGfxIntelFB) XeGfxIntelFB: panel: on in 258 ms, training ok (cr 2 eq 0, lanes 77 00 align 81), err 0, transcoder c0000024
+2026-12-29 14:33:25.372 Df kernel[0:29c0] (XeGfx) drmn0: [drm] *ERROR* GT0: GUC: CT: Sending action 0x4000 failed (-5) status=0xE0000020
+2026-12-29 14:33:25.372 Df kernel[0:29c0] (XeGfx) drmn0: [drm] *ERROR* GT0: HuC: all workloads authentication failed -5
+2026-12-29 14:33:25.372 Df kernel[0:29c0] (XeGfx) drmn0: [drm] GT0: GUC: submission enabled
+2026-12-29 14:33:25.372 Df kernel[0:29c0] (XeGfx) drmn0: [drm] GT0: GUC: SLPC enabled
+2026-12-29 14:33:25.373 Df kernel[0:29c0] (XeGfx) drmn0: [drm] GT0: GUC: RC enabled
+2026-12-29 14:33:25.373 Df kernel[0:29c0] (XeGfx) xegfx: sleep: GPU down in 12 ms, up in 4 ms (answered after 0), 0 of 101 GGTT ranges written back, result 0
+--- POST-S3 METAL 3 ---
+
+================ SUMMARY ================
+TOTAL 1  PASS 1  FAIL 0  SKIP 0  wall 0.2s
+=========================================
+
+================ SUMMARY ================
+TOTAL 1  PASS 1  FAIL 0  SKIP 0  wall 0.2s
+=========================================
+--- POST-S3 VT HW ENCODE ---
+h264_first: create=0 hw=1 id=org.xegfx.videoencoder.avc.s1 out=16/16 err=0
+hevc_first: create=0 hw=1 id=org.xegfx.videoencoder.hevc.s1 out=16/16 err=0
+--- POST-S3 OpenUSB4 ---
+[PASS] OpenUSB4 kext cargado: io.github.yuanshuai2017.OpenUSB4 (0.12.0) 72AA023B-B38C-35B3-BC0C-C12A5DBF3F7D
+[PASS] Dual-NHI OpenUSB4 activos: 2 instancias (TDM0 + TDM1)
+[PASS] NHI 0x9a1b: Stage2_ICM_DriverReady presente
+[PASS] NHI 0x9a1d: Stage2_ICM_DriverReady presente
+[PASS] Ambos NHIs en modo firmware_icm (2/2)
+[PASS] TRP LTR 0x0400 inicializado en ambos NHIs (2/2)
+[PASS] Thunderbolt Bridge (TBNetController) activo en ambos NHIs (2/2)
+[PASS] System Information enumera 2 buses Thunderbolt/USB4 (40 Gb/s)
+[PASS] XeGfx GPU activo (debug.xegfx_stage=7)
+[PASS] Sonda USB-C/TB4 (debug.xefb_tc_info) accesible sin conflictos con OpenUSB4
+RESUMEN: PASS=10 FAIL=0 WARN=0

@@ -1,0 +1,31 @@
+# Fase 5 — Verificación Thunderbolt 4 / OpenUSB4 (2026-12-29 12:34:42 -0600)
+boot: Tue Dec 29 12:33:45 2026
+
+[PASS] OpenUSB4 kext cargado: io.github.yuanshuai2017.OpenUSB4 (0.12.0) 72AA023B-B38C-35B3-BC0C-C12A5DBF3F7D
+[PASS] Dual-NHI OpenUSB4 activos: 2 instancias (TDM0 + TDM1)
+[PASS] NHI 0x9a1b: Stage2_ICM_DriverReady presente
+[PASS] NHI 0x9a1d: Stage2_ICM_DriverReady presente
+[PASS] Ambos NHIs en modo firmware_icm (2/2)
+[PASS] TRP LTR 0x0400 inicializado en ambos NHIs (2/2)
+[PASS] Thunderbolt Bridge (TBNetController) activo en ambos NHIs (2/2)
+[PASS] System Information enumera 2 buses Thunderbolt/USB4 (40 Gb/s)
+
+## Telemetría OpenUSB4 en vivo
+"Stage2_ICM_DriverReady" = "ok flags=0x22 slevel=5 proto=3 rtd3=0 acl=0 nvm=0x48014800 did=0x9a1b"
+"Stage5_TRP_LTR_Init" = "slot1:0x0400->0x0400"
+"Stage2_ICM_Mode" = "firmware_icm"
+"Stage1_Init_PMCSR" = "0x0008"
+"Stage5_PowerMode" = "event_driven_idle"
+"Stage2_ICM_Rescan" = "driver_ready_ok"
+"Stage2_ICM_DriverReady" = "ok flags=0x22 slevel=5 proto=3 rtd3=0 acl=0 nvm=0x48014800 did=0x9a1d"
+"Stage5_TRP_LTR_Init" = "slot0:0x0400->0x0400"
+"Stage2_ICM_Mode" = "firmware_icm"
+"Stage1_Init_PMCSR" = "0x0008"
+"Stage5_PowerMode" = "event_driven_idle"
+"Stage2_ICM_Rescan" = "driver_ready_ok"
+
+## Convivencia GPU / TC Probe
+[PASS] XeGfx GPU activo (debug.xegfx_stage=7)
+[PASS] Sonda USB-C/TB4 (debug.xefb_tc_info) accesible sin conflictos con OpenUSB4
+
+RESUMEN: PASS=10 FAIL=0 WARN=0

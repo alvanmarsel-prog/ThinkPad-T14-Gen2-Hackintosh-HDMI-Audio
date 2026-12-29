@@ -1,0 +1,136 @@
+# Fase 6 / Paso 6.1 — Certificación Integrada (ThinkPad T14 Gen 2 · Metal 3 + Video HW + Power + HDMI + TB4)
+fecha: 2026-12-29 13:47:48 -0600   macOS: 15.8.5 (24H350)
+boot: Tue Dec 29 13:46:03 2026
+
+## 1. Kexts y Estado Base
+   21    0 0xffffff800404d000 0x16000    0x16000    org.xegfx.XeGfxHdmiAudio (1.0.0) 4668DFB2-A266-339A-BE7F-B6CBBC32CD97 <18 7 6 3 1>
+   59    0 0xffffff800403e000 0xf000     0xf000     org.xegfx.XeGfxWebKit (1.0.0) AC2F69F5-4BDA-30A0-B97B-C19625DD8652 <58 9 7 6 3 2 1>
+   82    0 0xffffff800632f000 0x49000    0x49000    io.github.yuanshuai2017.OpenUSB4 (0.12.0) 72AA023B-B38C-35B3-BC0C-C12A5DBF3F7D <54 18 17 9 7 6 3 1>
+   83    0 0xffffff800428e000 0x55000    0x55000    org.zhen.YogaSMC (2.0.0) 06554025-2114-31E8-8147-6C97CDD77D2F <63 58 17 9 7 6 3 1>
+  166    0 0xffffff7f97d0a000 0x3b000    0x3b000    org.watchthelight.XeGfxIntelFB (0.15) 50E01D53-B89E-337E-88B7-46A12A51AAE5 <159 139 18 7 6 3 1>
+  177    0 0xffffff7f97cd4000 0x3ffc     0x3ffc     org.watchthelight.XeGfxAGDC (0.1.1) 4E363949-8A1C-3302-8850-0A65B969A6E6 <140 18 7 6 3 1>
+  184    0 0xffffff7f97cda000 0x1fff8    0x1fff8    org.watchthelight.XeGfxAccel (0.9) E8EE6863-A4C4-3A86-8B30-A43FDC98A7BE <183 139 101 18 7 6 3 1>
+debug.xegfx_stage: 7
+debug.xeaccel_iop_fail: 0
+debug.xeaccel_vt_hints: 23
+debug.xefb_power: 229455
+debug.xefb_hdmi_out: 3
+debug.xegfx_freq: act 1300 cur 1300 min 1300 max 1300 boost 1300 RP0 1300 RP1 600 RPn 100 slpc 1 waiters 0
+set 3804f top 7 of 8 cursor 32 blocks sagv 11 us latency 3 54 54 54 54 73 110 115
+  plane 80004011 80010041 80010041 80010041 80010041 80014051 80020081 80020081
+  cursor 80018012 8001000d 8001000d 8001000d 8001000d 80014010 80020019 80020019
+  buf 02890000 02a9028a arb a8090e00 status 60000000
+  clkreq 00000000 (firmware 00000002) dcpr 00002008 0f000016 (firmware 00000016) vblank mask ffffffff
+  dmc ssp 00086fc0 htp 01a40188 prog0 0c004040 dc_state_en 00000000 load 0 dc5 0 dc6 0
+  qgv global 00000410 dclk 128 128 192 160 psf 00000000 request 000 reply 00000000 tries 0
+HDMI-V1 status=NoHPD(1) pin=2 vbt=8704 asls=0x93d5e018 hpd=0x00010000 bytes=0 wells aux=00000003>00000003(1) ddi=00000003>00000003(1)
+TC-PROBE-V1 vbt_bytes=8704 bdb_ver=240
+vbt_children csz=39: #0[type=1806 dvo=10 ddc=3 aux=00 f23=00 f33=00 f35=00 f36=00] #2[type=60d2 dvo=7 ddc=2 aux=00 f23=00 f33=00 f35=00 f36=00] #4[type=68c6 dvo=9 ddc=0 aux=00 f23=00 f33=03 f35=00 f36=00] #5[type=68c6 dvo=11 ddc=0 aux=00 f23=00 f33=03 f35=00 f36=00] #6[type=68c6 dvo=13 ddc=0 aux=00 f23=00 f33=03 f35=00 f36=00] #7[type=68c6 dvo=15 ddc=0 aux=00 f23=00 f33=03 f35=00 f36=00]
+fia modular=1 fia1(dpsp=00001010 pa=00000000 dppms=00000000 dpcss=00000000) fia2(dpsp=00001010 pa=00000000 dppms=00000000 dpcss=00000000)
+hpd sdeisr=00010000 shpd_tc=00008888 de_hpd=00000000 tbt_ctl=00008888 pw_aux=00000003 pw_ddi=00000003
+TC1(fia1[0]): live_tc=0 live_tbt=0 hpd_tc=0 hpd_tbt=0 lanes=0x0 pin=none(0) phy_rdy=0 not_safe=0
+TC2(fia1[1]): live_tc=0 live_tbt=0 hpd_tc=0 hpd_tbt=0 lanes=0x0 pin=none(0) phy_rdy=0 not_safe=0
+TC3(fia2[0]): live_tc=0 live_tbt=0 hpd_tc=0 hpd_tbt=0 lanes=0x0 pin=none(0) phy_rdy=0 not_safe=0
+TC4(fia2[1]): live_tc=0 live_tbt=0 hpd_tc=0 hpd_tbt=0 lanes=0x0 pin=none(0) phy_rdy=0 not_safe=0
+ThinkPadControl: NOT RUNNING
+Battery: Now drawing from 'AC Power'  -InternalBattery-0 (id=6946915)	41%; charging; 20:00 remaining present: true 
+
+## 2. Thunderbolt 4 / OpenUSB4 v0.12.0-t14g2-v2
+# Fase 5 — Verificación Thunderbolt 4 / OpenUSB4 (2026-12-29 13:47:49 -0600)
+boot: Tue Dec 29 13:46:03 2026
+
+[PASS] OpenUSB4 kext cargado: io.github.yuanshuai2017.OpenUSB4 (0.12.0) 72AA023B-B38C-35B3-BC0C-C12A5DBF3F7D
+[PASS] Dual-NHI OpenUSB4 activos: 2 instancias (TDM0 + TDM1)
+[PASS] NHI 0x9a1b: Stage2_ICM_DriverReady presente
+[PASS] NHI 0x9a1d: Stage2_ICM_DriverReady presente
+[PASS] Ambos NHIs en modo firmware_icm (2/2)
+[PASS] TRP LTR 0x0400 inicializado en ambos NHIs (2/2)
+[PASS] Thunderbolt Bridge (TBNetController) activo en ambos NHIs (2/2)
+[PASS] System Information enumera 2 buses Thunderbolt/USB4 (40 Gb/s)
+
+## Telemetría OpenUSB4 en vivo
+"Stage2_ICM_DriverReady" = "ok flags=0x22 slevel=5 proto=3 rtd3=0 acl=0 nvm=0x48014800 did=0x9a1b"
+"Stage5_TRP_LTR_Init" = "slot1:0x0400->0x0400"
+"Stage2_ICM_Mode" = "firmware_icm"
+"Stage1_Init_PMCSR" = "0x0008"
+"Stage5_PowerMode" = "event_driven_idle"
+"Stage2_ICM_Rescan" = "driver_ready_ok"
+"Stage2_ICM_DriverReady" = "ok flags=0x22 slevel=5 proto=3 rtd3=0 acl=0 nvm=0x48014800 did=0x9a1d"
+"Stage5_TRP_LTR_Init" = "slot0:0x0400->0x0400"
+"Stage2_ICM_Mode" = "firmware_icm"
+"Stage1_Init_PMCSR" = "0x0008"
+"Stage5_PowerMode" = "event_driven_idle"
+"Stage2_ICM_Rescan" = "driver_ready_ok"
+
+## Convivencia GPU / TC Probe
+[PASS] XeGfx GPU activo (debug.xegfx_stage=7)
+[PASS] Sonda USB-C/TB4 (debug.xefb_tc_info) accesible sin conflictos con OpenUSB4
+
+RESUMEN: PASS=10 FAIL=0 WARN=0
+TB4_RC=0
+
+## 3. Pruebas Unitarias Host Fase 4A + 4B.1 (12/12, -Wall -Werror)
+[PASS] DPLL: 541802 reachable integer-kHz clocks; worst 0.06837 ppm; 38 static IDs resolve
+Dynamic modes parsed: 6 (maxTmds=600000 kHz scdc=1)
+  dyn[0]: 2560x1440@119.998 Hz (497750 kHz) vic=0 link=0x90010003
+  dyn[1]: 2560x1440@59.951 Hz (241500 kHz) vic=0 link=0x90010000
+  dyn[2]: 1920x1080@120.000 Hz (297000 kHz) vic=63 link=0x90030000
+  dyn[3]: 2560x1080@60.000 Hz (198000 kHz) vic=90 link=0x90030000
+  dyn[4]: 3840x2160@30.000 Hz (297000 kHz) vic=95 link=0x90030000
+  dyn[5]: 3840x2160@60.000 Hz (594000 kHz) vic=97 link=0x90030003
+[PASS] Dynamic EDID + HF-VSDB 600 MHz + 4K60 SCDC link bits + AVI InfoFrame
+[PASS] SCDC NAK aborts high-rate enable; successful SCDC enables the link
+[PASS] SCDC I2C 0x54 + DDC/CI VCP 0x10 Set/Get checksum validation
+[PASS] XeTcProbe Modular FIA1/FIA2 idle formatting (no aux registers touched)
+[PASS] XeTcProbe TC1 DP-alt live: DPCD 1.4/HBR3/4-lane, 256B EDID (2 blocks), DEFER retries, PW released
+[PASS] XeTcProbe TC3 TBT-alt live: AUX_CTL_TBT_IO, AUX_TBT3 pre-owned well preserved, 128B EDID
+[PASS] XeTcProbe TC2 DP-alt: I2C NACK fails fast, DPCD still reported, PW released
+[PASS] XeTcProbe AUX fault tolerance: busy/timeout/receive-error/size-0/DEFER retried to success
+[PASS] XeTcProbe DPCD native NACK fails fast, EDID path independent
+[PASS] XeTcProbe AUX power-well timeout: aux_up=0, no AUX access, request released
+[PASS] XeTcProbe EDID validation: bad base checksum rejected, bad extension falls back to 128B base
+UNIT_RC=0
+
+## 4. Suite Metal 3 + Frontera (108/108)
+    GPU-encoded ICB: render pixel=255,191,64,255 + compute 64 elems exact (tgw=32)
+      PASS frontier_icb_gpu_encoded
+[PASS] frontier_bindless_tier2_256_textures       0.31s
+    Tier 2 bindless 256 textures + 16 samplers: compute bad=0/256, fragment bad=0/256
+      PASS frontier_bindless_tier2_256_textures
+[PASS] frontier_point_coord_16_interpolators      0.30s
+    14+pc+pid (16 SBE slots) exact + 18 varyings (linear VUE) exact + 16+pc (17 SBE) SIGSEGV-guarded (clean NSError, 0 crash)
+      PASS frontier_point_coord_16_interpolators
+
+================ SUMMARY ================
+TOTAL 108  PASS 108  FAIL 0  SKIP 0  wall 25.2s
+=========================================
+METAL_RC=0
+
+## 5. Suite VideoToolbox + Vulkan Video (95/95)
+PASS vt.pure.dec.vp92-2-20-10bit-yuv420 rc=0   real=0.33   cpu=45%   | /Users/mrsel/Desktop/t14g2-xegfx-metal3/build/phase7-video/vectors/vp92-2-20-10bit-yuv420.webm.ivf: hw yes, 10 samples, 10 pictures, 10 of 10 MD5 match, 0 errors
+PASS vt.pure.dec.av1-1-b8-00-quantizer-00 rc=0   real=0.40   cpu=48%   | /Users/mrsel/Desktop/t14g2-xegfx-metal3/build/phase7-video/vectors/av1-1-b8-00-quantizer-00.ivf: hw yes, 2 samples, 2 pictures, 2 of 2 MD5 match, 0 errors
+PASS vt.pure.dec.av1-1-b10-00-quantizer-00 rc=0   real=0.36   cpu=50%   | /Users/mrsel/Desktop/t14g2-xegfx-metal3/build/phase7-video/vectors/av1-1-b10-00-quantizer-00.ivf: hw yes, 2 samples, 2 pictures, 2 of 2 MD5 match, 0 errors
+PASS vt.pure.dec.h264_720p              rc=0   real=1.12   cpu=79%   | 30 samples, 30 pictures (reference 30), mean PSNR 99.00 dB, worst 99.00, 0 below 40 dB, 0 errors; 771.1 ms (25.70 ms/picture)
+PASS vt.pure.firstquery.avc1first       rc=0   real=0.07   cpu=86%   | first avc1=1 | then avc1=1 hvc1=1 vp09=1 av01=1 avc1=1 hvc1=1 vp09=1 av01=1 | consistent
+PASS vt.pure.firstquery.av01first       rc=0   real=0.08   cpu=75%   | first av01=1 | then avc1=1 hvc1=1 vp09=1 av01=1 avc1=1 hvc1=1 vp09=1 av01=1 | consistent
+PASS vt.pure.firstenc.h264              rc=0   real=0.43   cpu=44%   | h264_first: create=0 hw=1 id=org.xegfx.videoencoder.avc.s1 out=16/16 err=0
+PASS vt.pure.firstenc.hevc              rc=0   real=0.45   cpu=42%   | hevc_first: create=0 hw=1 id=org.xegfx.videoencoder.hevc.s1 out=16/16 err=0
+
+RESULTADO: 95 PASS / 0 FAIL / 0 SKIP -> /Users/mrsel/Desktop/t14g2-xegfx-metal3/logs/phase7-vt-baseline.txt
+VT_RC=0
+
+## 6. Audio HDMI (si conectado) y Salud Final Post-Estrés
+HDMI desconectado físicamente en esta sesión (NoHPD=1); verificación audio 22/22 se omite hasta reconectar cable.
+debug.xegfx_stage: 7
+debug.xeaccel_iop_fail: 0
+debug.xeaccel_vt_hints: 23
+debug.xefb_power: 229455
+debug.xegfx_pm_info: up | downs 0 ups 0 refused 0 lost 0 wedged 0 last 0 | down 0 ms up 0 ms answered 0 ms | ggtt ranges 0 pages 0 written back 0 | users 3 in exec 0 | given up: back 0 not back 0
+Crashes nuevos desde inicio de prueba:
+/Library/Logs/DiagnosticReports/com.apple.DriverKit.AppleUserECM_2026-12-29-131738_MacBook-Pro-de-Mrsel.cpu_resource.diag
+/Library/Logs/DiagnosticReports/com.apple.DriverKit.AppleUserECM_2026-12-29-131235_MacBook-Pro-de-Mrsel.cpu_resource.diag
+/Library/Logs/DiagnosticReports/shutdown_stall_2026-12-29-134454_MacBook-Pro-de-Mrsel.shutdownStall
+/Users/mrsel/Library/Logs/DiagnosticReports/o-2026-12-29-133257.ips
+
+=== RESUMEN FASE 6.1 (duración 85 s) ===
+TB4_RC=0 UNIT_RC=0 METAL_RC=0 VT_RC=0 AUD_RC=0

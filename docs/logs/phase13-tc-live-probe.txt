@@ -1,0 +1,43 @@
+# Fase 7 / Paso 7.1 — Captura física en vivo adaptador USB-C (2026-12-29 12:54:42 -0600)
+boot: Tue Dec 29 12:33:45 2026
+
+## debug.xefb_tc_info
+TC-PROBE-V1 vbt_bytes=8704 bdb_ver=240
+vbt_children csz=39: #0[type=1806 dvo=10 ddc=3 aux=00 f23=00 f33=00 f35=00 f36=00] #2[type=60d2 dvo=7 ddc=2 aux=00 f23=00 f33=00 f35=00 f36=00] #4[type=68c6 dvo=9 ddc=0 aux=00 f23=00 f33=03 f35=00 f36=00] #5[type=68c6 dvo=11 ddc=0 aux=00 f23=00 f33=03 f35=00 f36=00] #6[type=68c6 dvo=13 ddc=0 aux=00 f23=00 f33=03 f35=00 f36=00] #7[type=68c6 dvo=15 ddc=0 aux=00 f23=00 f33=03 f35=00 f36=00]
+fia modular=1 fia1(dpsp=00001310 pa=00000040 dppms=00000000 dpcss=00000000) fia2(dpsp=00001033 pa=00000004 dppms=00000001 dpcss=00000000)
+hpd sdeisr=00010000 shpd_tc=00008888 de_hpd=00040000 tbt_ctl=00008888 pw_aux=00000003 pw_ddi=00000003
+TC1(fia1[0]): live_tc=0 live_tbt=0 hpd_tc=0 hpd_tbt=0 lanes=0x0 pin=none(0) phy_rdy=0 not_safe=0
+TC2(fia1[1]): live_tc=0 live_tbt=0 hpd_tc=0 hpd_tbt=0 lanes=0x3 pin=D(2L)(4) phy_rdy=0 not_safe=0
+TC3(fia2[0]): live_tc=1 live_tbt=0 hpd_tc=1 hpd_tbt=0 lanes=0x3 pin=D(2L)(4) phy_rdy=1 not_safe=0 aux_mode=dp_alt aux_up=1 dpcd=1214c281011d0181020004043e008400(rev=1.2 rate=5400Mbps lanes=2) edid=256B maker=1710 prod=0901 dyn=2(1920x540@60Hz)
+TC4(fia2[1]): live_tc=0 live_tbt=0 hpd_tc=0 hpd_tbt=0 lanes=0x0 pin=none(0) phy_rdy=0 not_safe=0
+
+
+## debug.xefb_hdmi_info
+HDMI-V1 status=NoHPD(1) pin=2 vbt=8704 asls=0x93d5e018 hpd=0x00010000 bytes=0 wells aux=00000003>00000003(1) ddi=00000003>00000003(1)
+
+## USB Adapter (ioreg)
+    |   "idProduct" = 32775
+    |   "idVendor" = 1452
+    |     "idProduct" = 8496
+    |     "idVendor" = 22918
+    |     "idProduct" = 38208
+    |     "idVendor" = 1423
+    |     "idProduct" = 64097
+    |     "idVendor" = 9639
+    |     "idProduct" = 38
+    |     "idVendor" = 32903
+    |     "idVendor" = 30757
+    |     "idProduct" = 41636
+    +-o USB 2.0 Hub            @14500000  <class AppleUSBDevice, id 0x100000eb2, registered, matched, active, busy 0 (0 ms), retain 13>
+      |   "idProduct" = 9606
+      |   "USB Product Name" = "USB 2.0 Hub            "
+      |   "idVendor" = 1659
+      |   "kUSBProductString" = "USB 2.0 Hub            "
+      +-o USB 2.0 Hub            @14510000  <class AppleUSBDevice, id 0x100000ec3, registered, matched, active, busy 0 (0 ms), retain 12>
+      | |   "idProduct" = 9606
+      | |   "USB Product Name" = "USB 2.0 Hub            "
+      | |   "idVendor" = 1659
+      | |   "kUSBProductString" = "USB 2.0 Hub            "
+      | +-o USB Type-C Digital AV Adapter@14514000  <class AppleUSBDevice, id 0x100000efb, registered, matched, active, busy 0 (0 ms), retain 11>
+      |       "idProduct" = 0
+      |       "USB Product Name" = "USB Type-C Digital AV Adapter"

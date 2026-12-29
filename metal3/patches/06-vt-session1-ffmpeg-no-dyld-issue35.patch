@@ -1,0 +1,739 @@
+diff --git a/kexts/XeGfxAccel/accel/nvrm-accel.cpp b/kexts/XeGfxAccel/accel/nvrm-accel.cpp
+index bb10101a..b4a61347 100644
+--- a/kexts/XeGfxAccel/accel/nvrm-accel.cpp
++++ b/kexts/XeGfxAccel/accel/nvrm-accel.cpp
+@@ -102,6 +102,17 @@ static int gNvHeadless = 0;
+ static int gXeDual = -1;
+ SYSCTL_INT(_debug, OID_AUTO, xeaccel_dual, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &gXeDual, 0,
+            "dual-GPU mode: -1 automatic, 0 off, 1 on (the Intel Metal device reports lowPower)");
++// VideoToolbox IORegistry discovery hints (bitmask, live-toggleable via sysctl debug.xeaccel_vt_hints; boot-args:
++// -xegfxnovthints -> 0, xegfxvthints=<mask>). Exposes Apple's x86_64 AppleVideoDecoder / AppleGVAHEVCEncoder keys so
++// pure VideoToolbox CLI/XPC processes load NVMTLDriverXe -> libnmxvt -> NMXVT_Register and retry into org.xegfx.video*.
++// Bits: 1=AVD H.264/HEVC/VP9 decode, 2=AVD AV1 decode, 4=GVA HEVC encode, 8=PCI IOGVACodec, 16=Accel IOGVACodec.
++// Default 23 (1|2|4|16): verified 93/93 PASS + pure CLI Session-1 H.264/HEVC HW encode without -12908/-12906.
++static int gXeVtHints = 23;
++static bool gXeAirplayArg = false;
++static int xeaccel_vt_hints_sysctl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
++SYSCTL_PROC(_debug, OID_AUTO, xeaccel_vt_hints, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, 0, 0,
++            xeaccel_vt_hints_sysctl, "I",
++            "VideoToolbox IORegistry hints: 1=AVD H264/HEVC 2=AVD AV1 4=GVA HEVC enc 8=PCI IOGVACodec 16=Accel IOGVACodec");
+ #endif
+ #ifdef NMX_ACCEL
+ SYSCTL_INT(_debug, OID_AUTO, nmxaccel_headless, CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_KERN, &gNvHeadless, 0,
+@@ -566,6 +577,7 @@ public:
+     IONotifier *fFBNote = nullptr;
+     IONotifier *fIntelNote = nullptr;
+     IONotifier *fBootNote = nullptr;   // NMX_XEGFX: Apple's boot framebuffer on the iGPU
++    IONotifier *fHdmiNote = nullptr;   // NMX_XEGFX Stage D: XeGfxHdmiFramebuffer (head 1)
+     static NVAccel *gAccel;
+     IOService *fFB = nullptr;
+     IOService *volatile fFBs[kNvMaxFB] = {};
+@@ -580,13 +592,17 @@ public:
+         OSNumber *num = OSDynamicCast(OSNumber, newService->getProperty("IOFBDependentIndex"));
+         if (num) idx = num->unsigned32BitValue();
+ #ifdef NMX_XEGFX
+-        // the Intel panel is head 4 here, the slot the NVIDIA build gives another GPU's panel (the copy path); a boot
+-        // framebuffer on any other device is not ours
+-        if (me->fPCI && newService->getProvider() != me->fPCI) {
+-            ALOG("%s is on another device -- not ours", newService->getName());
+-            return true;
++        // Stage D: accept both XeGfxIntelFramebuffer (head 4, primary eDP) and XeGfxHdmiFramebuffer (head 1, external HDMI)
++        // Walk up to 4 hops to reach IOPCIDevice since XeGfxHdmiFramebuffer sits on XeGfxHdmiNub under GFX0.
++        if (me->fPCI) {
++            IOService *p = newService->getProvider(); int hops = 0;
++            while (p && !p->metaCast("IOPCIDevice") && hops++ < 4) p = p->getProvider();
++            if (p != me->fPCI) {
++                ALOG("%s is on another device -- not ours", newService->getName());
++                return true;
++            }
+         }
+-        idx = 4;
++        idx = newService->metaCast("XeGfxHdmiFramebuffer") ? 1u : 4u;
+ #endif
+         const char *what = "kept";
+         if (idx >= kNvMaxFB) what = "OUT OF RANGE -- this head will get no pipe";
+@@ -775,6 +791,19 @@ public:
+     }
+     unsigned registerPendingLocked(const char *why) {
+         unsigned added = 0;
++#ifdef NMX_XEGFX
++        // Stage D: ALWAYS register built-in eDP (head 4 = AGDC slot 0) FIRST as DisplayPipe 0,
++        // and external HDMI (head 1 = AGDC slot 1) SECOND as DisplayPipe 1 so DisplayPipe indices
++        // match XeGfxAGDC framebuffer[0..1] 1-to-1! Never let HDMI take DisplayPipe 0 before eDP.
++        const unsigned order[2] = { 4, 1 };
++        for (unsigned oi = 0; oi < 2; oi++) {
++            const unsigned i = order[oi];
++            IOService *fb = fFBs[i];
++            if (!fb) {
++                if (i == 4) break; // Wait until primary eDP publishes before piping HDMI
++                continue;
++            }
++#else
+         for (unsigned i = 0; i < kNvMaxFB; i++) {
+             IOService *fb = fFBs[i];
+             if (!fb) {
+@@ -787,6 +816,7 @@ public:
+                          "this walk", why, i, gNvHeadsPublished);
+                 break;
+             }
++#endif
+             if (fFBRegistered & (1u << i)) continue;
+             if (i == 4 && !gNvIgpu) break;   // the Intel panel waits for debug.xeaccel_igpu=1
+             // When the accelerator is up before WindowServer opens the framebuffer (a boot with no script), the family
+@@ -1080,6 +1110,38 @@ public:
+         gAccel->setProperty("NVAccelEnabledFrom", why);
+         gAccel->setProperty("NVAccelEnableCount", gAccel->fEnableCount, 32);
+     }
++#if defined(NMX_XEGFX)
++    static void setEmptyDictProp(IOService *obj, const char *key, bool on) {
++        if (!obj) return;
++        if (on) {
++            if (OSDictionary *d = OSDictionary::withCapacity(1)) {
++                obj->setProperty(key, d);
++                d->release();
++            }
++        } else {
++            obj->removeProperty(key);
++        }
++    }
++    void applyVtHints(int mask) {
++        setEmptyDictProp(this, "IOAVDHEVCDecodeCapabilities", (mask & 1) != 0);
++        setEmptyDictProp(this, "IOAVDH264DecodeCapabilities", (mask & 1) != 0);
++        setEmptyDictProp(this, "IOAVDAV1DecodeCapabilities", (mask & 2) != 0);
++        if (mask & 4) {
++            setProperty("IOGVAHEVCEncode", "1");
++            setEmptyDictProp(this, "IOGVAHEVCEncodeCapabilities", true);
++        } else {
++            removeProperty("IOGVAHEVCEncode");
++            removeProperty("IOGVAHEVCEncodeCapabilities");
++        }
++        if (IOService *prov = getProvider()) {
++            if ((mask & 8) || gXeAirplayArg) prov->setProperty("IOGVACodec", "XeGfx");
++            else prov->removeProperty("IOGVACodec");
++        }
++        if (mask & 16) setProperty("IOGVACodec", "XeGfx");
++        else removeProperty("IOGVACodec");
++        ALOG("vt hints applied: mask=0x%x (airplay=%d)", mask, (int)gXeAirplayArg);
++    }
++#endif
+     unsigned fEnableCount = 0;
+     unsigned fUcLogged = 0;
+     virtual IOService *probe(IOService *provider, SInt32 *score) APPLE_KEXT_OVERRIDE {
+@@ -1177,11 +1239,13 @@ public:
+             // IOGVAXDecode, from the start of every process. Ours (libnmxvt, Vulkan Video) is rated above it and decodes.
+             // -xegfxnovp9 leaves it out.
+             { int off = 0; if (!PE_parse_boot_argn("-xegfxnovp9", &off, sizeof off)) setProperty("IOGVAXDecode", "2"); }
+-            // -xegfxairplay: AirPlay mirroring encodes H.264 without ever listing the Metal devices, so our encoder is not there.
+-            // While IOGVACodec is somewhere in the registry, VideoToolbox lists them for each H.264 session, and that loads the
+-            // plugin. It is on the PCI device, not here: VideoToolbox looks for it from the Metal device down, and finding it
+-            // there would mean a VA driver bundle, which we do not have.
+-            { int on = 0; if (PE_parse_boot_argn("-xegfxairplay", &on, sizeof on) && getProvider()) getProvider()->setProperty("IOGVACodec", "XeGfx"); }
++            {
++                int off = 0, val = 0, ap = 0;
++                if (PE_parse_boot_argn("-xegfxnovthints", &off, sizeof off)) gXeVtHints = 0;
++                if (PE_parse_boot_argn("xegfxvthints", &val, sizeof val)) gXeVtHints = val;
++                if (PE_parse_boot_argn("-xegfxairplay", &ap, sizeof ap)) { gXeAirplayArg = true; gXeVtHints |= 8; }
++                applyVtHints(gXeVtHints);
++            }
+             ALOG("Intel accelerator over XeGfx: watching for NMIntelFB (head 4); register with sysctl debug.xeaccelfb=1");
+             if (OSDictionary *im = serviceMatching("NMIntelFB")) {
+                 fIntelNote = addMatchingNotification(gIOFirstPublishNotification, im, &NVAccel::fbPublished, this, nullptr, 0);
+@@ -1192,6 +1256,11 @@ public:
+                 fBootNote = addMatchingNotification(gIOFirstPublishNotification, bm, &NVAccel::fbPublished, this, nullptr, 0);
+                 bm->release();
+             }
++            // Stage D: watch for XeGfxHdmiFramebuffer (head 1 external HDMI display)
++            if (OSDictionary *hm = serviceMatching("XeGfxHdmiFramebuffer")) {
++                fHdmiNote = addMatchingNotification(gIOFirstPublishNotification, hm, &NVAccel::fbPublished, this, nullptr, 0);
++                hm->release();
++            }
+             OSDictionary *fbm = nullptr;
+ #elif defined(NMX_ACCEL)
+             // AMD/Intel: the Metal device is for apps; WindowServer draws into NMXGPU's framebuffer, and the plugin copies
+@@ -1350,6 +1419,17 @@ public:
+ };
+ OSDefineMetaClassAndStructors(NVAccel, IOGraphicsAccelerator2)
+ NVAccel *NVAccel::gAccel = nullptr;
++#ifdef NMX_XEGFX
++static int xeaccel_vt_hints_sysctl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req)
++{
++    int val = gXeVtHints;
++    int err = sysctl_handle_int(oidp, &val, 0, req);
++    if (err || !req->newptr) return err;
++    gXeVtHints = val;
++    if (NVAccel::gAccel) NVAccel::gAccel->applyVtHints(gXeVtHints);
++    return 0;
++}
++#endif
+ 
+ IOAccelMemory *NVDisplayPipe::initFramebufferResource(unsigned int index, IOAccelResource2 *res)
+ {
+@@ -2718,7 +2798,7 @@ IOReturn NVDisplayPipe::performTransaction(IOAccelDisplayPipeTransaction2 *txn)
+         if (!worker) {
+             // a copied frame is read here, so its GPU work must be done first
+ #ifdef NMX_XEGFX
+-            if (head == 4) { if (!nvXeSwapWaitGpu(s)) return kIOReturnSuccess; } else
++            if (head == 4 || head == 1) { if (!nvXeSwapWaitGpu(s)) return kIOReturnSuccess; } else
+ #endif
+             nvSurfWaitReady(s->getSurfaceID());
+             if (!nvAccelSurfCopyReady(s, head)) return kIOReturnSuccess;
+@@ -2778,6 +2858,12 @@ IOReturn NVDisplayPipe::performTransaction(IOAccelDisplayPipeTransaction2 *txn)
+         if (gIopCopyUs > gIopCopyUsMax) gIopCopyUsMax = gIopCopyUs;
+     } else if (!fromRes && nvXeTileIs(s)) {   // no vblank wait (debug.xeaccel_iop_vblsync=0), or another head: still X tiles
+         nvXeUntileRows((unsigned char *)q.kva, q.pitch, (const unsigned char *)src, h, pitch); OSAddAtomic64(1, &gCntXeTileCopy);
++        __asm__ volatile("sfence" ::: "memory");
++    } else if (head == 1) {
++        if (pitch == q.pitch) memcpy((void *)d, (const void *)src, (size_t)h * pitch);
++        else for (unsigned y = 0; y < h; y++)
++            memcpy((void *)(d + (unsigned long)y * dpr), (const void *)(src + (unsigned long)y * spr), (size_t)words * 4);
++        __asm__ volatile("sfence" ::: "memory");
+     } else
+ #endif
+     for (unsigned y = 0; y < h; y++) {
+@@ -3107,6 +3193,7 @@ static void nvaccelInstallSysctl(void)
+ #ifdef NMX_XEGFX
+     { int d = 0; if (PE_parse_boot_argn("xegfxdual", &d, sizeof d)) gXeDual = d ? 1 : 0; }
+     sysctl_register_oid(&sysctl__debug_xeaccel_dual);
++    sysctl_register_oid(&sysctl__debug_xeaccel_vt_hints);
+ #endif
+ #ifndef NMX_ACCEL
+     sysctl_register_oid(&sysctl__debug_xeaccel_headless);
+diff --git a/video/src/xeav1dec.c b/video/src/xeav1dec.c
+index 547da7b8..f593e263 100644
+--- a/video/src/xeav1dec.c
++++ b/video/src/xeav1dec.c
+@@ -67,6 +67,7 @@ void xeav1dec_release(XeAv1Dec *d, int surf)
+ }
+ 
+ static int tu(XeAv1Dec *d, const uint8_t *buf, size_t n);
++static int vk_reopen(XeAv1Dec *d, unsigned maxW, unsigned maxH);
+ static void ref_info(const XeAv1Dec *d, int surf, StdVideoDecodeAV1ReferenceInfo *ri)
+ {
+     const XeAv1Surf *m = &d->sf[surf];
+@@ -94,7 +95,19 @@ static int decode_frame(XeAv1Dec *d)
+         }
+     }
+     if ((unsigned)f->upscaled_width > v->maxExt.width || (unsigned)f->frame_height > v->maxExt.height) {
+-        XERR("%dx%d is larger than the session (%ux%u)", f->upscaled_width, f->frame_height, v->maxExt.width, v->maxExt.height); return -1;
++        if (!f->frame_is_intra) {
++            XERR("%dx%d is larger than the session (%ux%u)", f->upscaled_width, f->frame_height, v->maxExt.width, v->maxExt.height); return -1;
++        }
++        const unsigned nw = (unsigned)f->upscaled_width > d->maxW ? (unsigned)f->upscaled_width : d->maxW;
++        const unsigned nh = (unsigned)f->frame_height > d->maxH ? (unsigned)f->frame_height : d->maxH;
++        if (vk_reopen(d, nw, nh)) { XERR("reopen for %dx%d failed", nw, nh); return -1; }
++        const size_t need = (size_t)nw * nh * 2 > (4u << 20) ? (size_t)nw * nh * 2 : (4u << 20);
++        if (need > d->bsCap) {
++            uint8_t *nb = realloc(d->bs, need);
++            if (!nb) { XERR("out of memory for a %ux%u session", nw, nh); return -1; }
++            d->bs = nb; d->bsCap = need;
++        }
++        v = &d->vk;
+     }
+     if (s->mono_chrome || !s->subsampling_x || !s->subsampling_y || s->bit_depth != d->bit_depth) {
+         XERR("%d-bit %s frame in a %d-bit 4:2:0 session", s->bit_depth, s->mono_chrome ? "monochrome" : "non-4:2:0", d->bit_depth); return -1;
+@@ -257,10 +270,22 @@ static int tu(XeAv1Dec *d, const uint8_t *buf, size_t n)
+             Av1Seq sq;
+             if (av1_parse_sequence_header(&sq, pl, o.payload_len)) { XERR("sequence header error"); return -1; }
+             const unsigned W = (unsigned)sq.max_frame_width_minus_1 + 1, H = (unsigned)sq.max_frame_height_minus_1 + 1;
+-            if (W > d->vk.maxExt.width || H > d->vk.maxExt.height || sq.bit_depth != d->bit_depth) {
++            if (sq.bit_depth != d->bit_depth) {
+                 XERR("a sequence of %ux%u %d-bit in a %ux%u %d-bit session", W, H, sq.bit_depth, d->vk.maxExt.width, d->vk.maxExt.height, d->bit_depth);
+                 return -1;
+             }
++            if (W > d->vk.maxExt.width || H > d->vk.maxExt.height) {
++                // the session was opened smaller than this stream gets: reopen it for the new size
++                if (vk_reopen(d, W > d->maxW ? W : d->maxW, H > d->maxH ? H : d->maxH)) {
++                    XERR("reopen for %ux%u failed", W, H); return -1;
++                }
++                const size_t need = (size_t)d->maxW * d->maxH * 2 > (4u << 20) ? (size_t)d->maxW * d->maxH * 2 : (4u << 20);
++                if (need > d->bsCap) {
++                    uint8_t *nb = realloc(d->bs, need);
++                    if (!nb) { XERR("out of memory for a %ux%u session", d->maxW, d->maxH); return -1; }
++                    d->bs = nb; d->bsCap = need;
++                }
++            }
+             if (!d->have_seq || memcmp(&sq, &d->st.seq, sizeof sq)) { d->st.seq = sq; d->seq_dirty = true; }
+             d->have_seq = true;
+         } else if (o.type == AV1_OBU_FRAME_HEADER || o.type == AV1_OBU_FRAME) {
+@@ -313,22 +338,38 @@ int xeav1dec_read(XeAv1Dec *d, int surf, uint8_t *y, size_t ystride, uint8_t *uv
+     return xevk_read(&d->vk, surf, 0, 0, y, ystride, uv, uvstride, w, h);
+ }
+ 
+-int xeav1dec_open(XeAv1Dec *d, int bit_depth, unsigned maxW, unsigned maxH)
++static int vk_reopen(XeAv1Dec *d, unsigned maxW, unsigned maxH)
+ {
+-    memset(d, 0, sizeof *d);
+-    if (bit_depth != 8 && bit_depth != 10) { XERR("%d-bit is not supported (8 and 10 are)", bit_depth); return -1; }
+-    d->bit_depth = bit_depth; d->cur_surf = -1;
+-    for (int i = 0; i < 8; i++) d->ref[i] = -1;
++    if (d->vk.dev || d->vk.inst) { xevk_close(&d->vk); memset(&d->vk, 0, sizeof d->vk); }
+     xevk_log = xeav1dec_log;
+     VkVideoDecodeAV1ProfileInfoKHR prof = { VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_PROFILE_INFO_KHR, NULL, STD_VIDEO_AV1_PROFILE_MAIN, VK_FALSE };
+     VkVideoDecodeAV1CapabilitiesKHR caps = { VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_CAPABILITIES_KHR };
+     const XeVkCfg c = { "xeav1dec", VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR, &prof, &caps, "VK_KHR_video_decode_av1", NULL,
+-        bit_depth, maxW, maxH, XEAV1_SURFACES, 7 };
+-    if (xevk_open(&d->vk, &c)) { xeav1dec_close(d); return -1; }
++        d->bit_depth, maxW, maxH, XEAV1_SURFACES, 7 };
++    if (xevk_open(&d->vk, &c)) return -1;
+     d->vk.prof.pNext = NULL;
++    d->maxW = maxW; d->maxH = maxH;
++    for (int i = 0; i < 8; i++) d->ref[i] = -1;
++    memset(d->busy, 0, sizeof d->busy);
++    memset(d->sf, 0, sizeof d->sf);
++    d->nout = 0; d->cur_surf = -1; d->have_hdr = false; d->seq_dirty = true;
++    return 0;
++}
++
++int xeav1dec_open(XeAv1Dec *d, int bit_depth, unsigned maxW, unsigned maxH)
++{
++    memset(d, 0, sizeof *d);
++    if (bit_depth != 8 && bit_depth != 10) { XERR("%d-bit is not supported (8 and 10 are)", bit_depth); return -1; }
++    d->bit_depth = bit_depth; d->cur_surf = -1;
++    for (int i = 0; i < 8; i++) d->ref[i] = -1;
++    if (vk_reopen(d, maxW, maxH)) { xeav1dec_close(d); return -1; }
+     d->opened = true;
+-    d->bsCap = (size_t)maxW * maxH * 2 > (4u << 20) ? (size_t)maxW * maxH * 2 : (4u << 20);
+-    if (!(d->bs = malloc(d->bsCap))) { xeav1dec_close(d); return -1; }
++    const size_t need = (size_t)maxW * maxH * 2 > (4u << 20) ? (size_t)maxW * maxH * 2 : (4u << 20);
++    if (need > d->bsCap) {
++        uint8_t *nb = realloc(d->bs, need);
++        if (!nb) { xeav1dec_close(d); return -1; }
++        d->bs = nb; d->bsCap = need;
++    }
+     return 0;
+ }
+ 
+diff --git a/video/src/xevp9dec.c b/video/src/xevp9dec.c
+index dbf5df40..b5bab064 100644
+--- a/video/src/xevp9dec.c
++++ b/video/src/xevp9dec.c
+@@ -68,6 +68,8 @@ static int alloc_bind_buffer(XeVp9Vk *v, VkBuffer b, VkDeviceMemory *m, uint8_t
+     return 0;
+ }
+ 
++static void vk_close(XeVp9Vk *v);
++
+ static int vk_open(XeVp9Vk *v, int profile, unsigned maxW, unsigned maxH)
+ {
+     const char *dbg = getenv("ANV_DEBUG");   // ANV keeps its video queue behind a debug flag
+@@ -273,10 +275,23 @@ static int decode_frame(XeVp9Dec *d, const uint8_t *data, size_t len)
+         XERR("%d-bit %s frame in a %d-bit 4:2:0 session", h->bit_depth, h->subsampling_x && h->subsampling_y ? "4:2:0" : "non-4:2:0", d->bit_depth);
+         return -1;
+     }
++    const bool intra = h->frame_type == 0 || h->intra_only;
+     if ((unsigned)h->width > v->maxExt.width || (unsigned)h->height > v->maxExt.height) {
+-        XERR("%dx%d is larger than the session (%ux%u)", h->width, h->height, v->maxExt.width, v->maxExt.height); return -1;
++        if (!intra) { XERR("%dx%d is larger than the session (%ux%u)", h->width, h->height, v->maxExt.width, v->maxExt.height); return -1; }
++        // reopen the Vulkan session for the larger size; references start empty as for a new key frame
++        const unsigned nw = (unsigned)h->width > v->maxExt.width ? (unsigned)h->width : v->maxExt.width;
++        const unsigned nh = (unsigned)h->height > v->maxExt.height ? (unsigned)h->height : v->maxExt.height;
++        vk_close(d->vk);
++        if (vk_open(d->vk, d->profile, nw, nh)) {
++            XERR("reopen for %dx%d failed", h->width, h->height);
++            vk_close(d->vk);
++            return -1;
++        }
++        v = d->vk;
++        for (int i = 0; i < VP9_REFS; i++) d->ref_surf[i] = -1;
++        memset(d->busy, 0, sizeof d->busy);
++        d->nout = 0; d->cur_surf = -1; d->last_w = d->last_h = 0; d->last_show = d->last_intra = 0;
+     }
+-    const bool intra = h->frame_type == 0 || h->intra_only;
+     int surf = -1;
+     for (int i = 0; i < XEVP9_SURFACES && surf < 0; i++) {
+         bool used = d->busy[i];
+@@ -439,12 +454,18 @@ int xevp9dec_open(XeVp9Dec *d, int profile, unsigned maxW, unsigned maxH)
+     return 0;
+ }
+ 
++static void vk_close(XeVp9Vk *v)
++{
++    if (v->dev) { v->vkDeviceWaitIdle(v->dev); xehost_close(&v->host); v->vkDestroyDevice(v->dev, NULL); }
++    if (v->inst && v->vkDestroyInstance) v->vkDestroyInstance(v->inst, NULL);
++    memset(v, 0, sizeof *v);
++}
++
+ void xevp9dec_close(XeVp9Dec *d)
+ {
+     XeVp9Vk *v = d->vk;
+     if (v) {
+-        if (v->dev) { v->vkDeviceWaitIdle(v->dev); xehost_close(&v->host); v->vkDestroyDevice(v->dev, NULL); }
+-        if (v->inst && v->vkDestroyInstance) v->vkDestroyInstance(v->inst, NULL);
++        vk_close(v);
+         free(v);
+     }
+     memset(d, 0, sizeof *d);
+diff --git a/video/tools/encpsnr.swift b/video/tools/encpsnr.swift
+index f3029c9d..eb83c357 100644
+--- a/video/tools/encpsnr.swift
++++ b/video/tools/encpsnr.swift
+@@ -1,5 +1,6 @@
+ // encpsnr: decodes an Annex B H.264 or HEVC file with Apple's software decoder and compares it with the raw source.
+-//   encpsnr <h264|hevc> <in> <source.yuv> <width> <height> [10bit]     exit 0: every picture decoded, none below 30 dB
++//   encpsnr <h264|hevc> <in> <source.yuv> <width> <height> [10bit]
++//   exit 0: every picture decoded, none below 30 dB, mean PSNR >= 40 dB (Fase 1 quality gate)
+ import Foundation
+ import VideoToolbox
+ import CoreMedia
+@@ -55,5 +56,6 @@ for nal in nals {
+     if r != 0 { print("picture \(n): decode call \(r)"); bad += 1 }
+ }
+ if let s = ses { VTDecompressionSessionWaitForAsynchronousFrames(s) }
+-print(String(format: "%d pictures decoded, mean PSNR %.2f dB, worst %.2f dB (picture %d), %d bad", n, n > 0 ? sum / Double(n) : 0, worst, wi, bad))
+-exit(n > 0 && bad == 0 ? 0 : 1)
++let mean = n > 0 ? sum / Double(n) : 0
++print(String(format: "%d pictures decoded, mean PSNR %.2f dB, worst %.2f dB (picture %d), %d bad", n, mean, worst, wi, bad))
++exit(n > 0 && bad == 0 && mean >= 40.0 ? 0 : 1)
+diff --git a/video/tools/xeav1test.c b/video/tools/xeav1test.c
+index 4e7a8f08..a1de86f2 100644
+--- a/video/tools/xeav1test.c
++++ b/video/tools/xeav1test.c
+@@ -34,19 +34,18 @@ int main(int argc, char **argv)
+         while (fgets(line, sizeof line, f)) { want = realloc(want, sizeof *want * (size_t)(nwant + 1)); memcpy(want[nwant], line, 32); want[nwant++][32] = 0; }
+         fclose(f);
+     }
+-    // the bit depth and the largest frame size from the first sequence header
++    // the bit depth (of the first sequence header) and the largest frame size over every sequence header (resize streams)
+     int depth = 0; unsigned maxW = W, maxH = H;
+-    for (size_t o = 32; o + 12 <= n && !depth; ) {
++    for (size_t o = 32; o + 12 <= n; ) {
+         const size_t sz = rd32(ivf + o); o += 12;
+         if (o + sz > n) break;
+         for (size_t p = 0; p < sz; ) {
+             Av1Obu ob; if (av1_obu(ivf + o + p, sz - p, &ob)) break;
+             Av1Seq sq;
+             if (ob.type == AV1_OBU_SEQUENCE_HEADER && !av1_parse_sequence_header(&sq, ivf + o + p + ob.header_len, ob.payload_len)) {
+-                depth = sq.bit_depth;
++                if (!depth) depth = sq.bit_depth;
+                 if ((unsigned)sq.max_frame_width_minus_1 + 1 > maxW) maxW = (unsigned)sq.max_frame_width_minus_1 + 1;
+                 if ((unsigned)sq.max_frame_height_minus_1 + 1 > maxH) maxH = (unsigned)sq.max_frame_height_minus_1 + 1;
+-                break;
+             }
+             p += ob.header_len + ob.payload_len;
+         }
+diff --git a/video/tools/xevttest.c b/video/tools/xevttest.c
+index bee7b4d0..75b8bfb9 100644
+--- a/video/tools/xevttest.c
++++ b/video/tools/xevttest.c
+@@ -54,6 +54,7 @@ int main(int argc, char **argv)
+     if (argc < 5) { fprintf(stderr, "usage: xevttest <in.h264> <ref.nv12> <width> <height> [apple]\n"); return 2; }
+     W = (unsigned)atoi(argv[3]); H = (unsigned)atoi(argv[4]); FSZ = (size_t)W * H * 3 / 2;
+     const bool apple = argc > 5 && !strcmp(argv[5], "apple");
++    const bool req_hw = getenv("XEVT_REQUIRE_HW") != NULL;
+     size_t n, rn; uint8_t *bs = slurp(argv[1], &n); REF = slurp(argv[2], &rn); NREF = (int)(rn / FSZ);
+     pic = malloc(FSZ);
+ 
+@@ -123,5 +124,9 @@ int main(int argc, char **argv)
+     VTDecompressionSessionInvalidate(ses);
+     printf("%d samples, %d pictures (reference %d), mean PSNR %.2f dB, worst %.2f, %d below 40 dB, %d errors; %.1f ms (%.2f ms/picture)\n",
+            samples, got, NREF, got ? sum / got : 0, worst, bad, errs, ms, got ? ms / got : 0);
++    if (req_hw && hw != kCFBooleanTrue) {
++        fprintf(stderr, "expected hardware decoder (XEVT_REQUIRE_HW=1)\n");
++        return 1;
++    }
+     return got == NREF && !bad && !errs ? 0 : 1;
+ }
+diff --git a/video/vt/XeGfxVideo-Info.plist b/video/vt/XeGfxVideo-Info.plist
+new file mode 100644
+index 00000000..09dd2e47
+--- /dev/null
++++ b/video/vt/XeGfxVideo-Info.plist
+@@ -0,0 +1,206 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>CFBundleDevelopmentRegion</key>
++	<string>en</string>
++	<key>CFBundleExecutable</key>
++	<string>XeGfxVideo</string>
++	<key>CFBundleIdentifier</key>
++	<string>org.xegfx.video.plugin</string>
++	<key>CFBundleInfoDictionaryVersion</key>
++	<string>6.0</string>
++	<key>CFBundleName</key>
++	<string>XeGfxVideo</string>
++	<key>CFBundlePackageType</key>
++	<string>BNDL</string>
++	<key>CFBundleShortVersionString</key>
++	<string>0.3.2</string>
++	<key>CFBundleSupportedPlatforms</key>
++	<array>
++		<string>MacOSX</string>
++	</array>
++	<key>CFBundleVersion</key>
++	<string>1</string>
++	<key>CMClassImplementations</key>
++	<array>
++		<dict>
++			<key>CMClassID</key>
++			<string>com.apple.videotoolbox.videodecoder</string>
++			<key>CMClassImplementationID</key>
++			<string>org.xegfx.videodecoder.avc</string>
++			<key>CMClassImplementationName</key>
++			<string>XeGfx - H.264 - Intel video engine</string>
++			<key>CMClassImplementationVersion</key>
++			<integer>1</integer>
++			<key>CMExecutableArchitectures</key>
++			<array>
++				<string>x86_64</string>
++			</array>
++			<key>CMFactoryFunction</key>
++			<string>XeGfxVideoDecoder_CreateInstance</string>
++			<key>CMManufacturer</key>
++			<string>XeGfx</string>
++			<key>CMMatchingInfo</key>
++			<dict>
++				<key>VTCodecType</key>
++				<string>avc1</string>
++				<key>VTIsHardwareAccelerated</key>
++				<integer>1</integer>
++				<key>VTRating</key>
++				<integer>5000</integer>
++			</dict>
++		</dict>
++		<dict>
++			<key>CMClassID</key>
++			<string>com.apple.videotoolbox.videodecoder</string>
++			<key>CMClassImplementationID</key>
++			<string>org.xegfx.videodecoder.hevc</string>
++			<key>CMClassImplementationName</key>
++			<string>XeGfx - HEVC - Intel video engine</string>
++			<key>CMClassImplementationVersion</key>
++			<integer>1</integer>
++			<key>CMExecutableArchitectures</key>
++			<array>
++				<string>x86_64</string>
++			</array>
++			<key>CMFactoryFunction</key>
++			<string>XeGfxVideoDecoder_CreateInstance</string>
++			<key>CMManufacturer</key>
++			<string>XeGfx</string>
++			<key>CMMatchingInfo</key>
++			<dict>
++				<key>VTCodecType</key>
++				<array>
++					<string>hvc1</string>
++					<string>hev1</string>
++				</array>
++				<key>VTIsHardwareAccelerated</key>
++				<integer>1</integer>
++				<key>VTRating</key>
++				<integer>5000</integer>
++			</dict>
++		</dict>
++		<dict>
++			<key>CMClassID</key>
++			<string>com.apple.videotoolbox.videodecoder</string>
++			<key>CMClassImplementationID</key>
++			<string>org.xegfx.videodecoder.vp9</string>
++			<key>CMClassImplementationName</key>
++			<string>XeGfx - VP9 - Intel video engine</string>
++			<key>CMClassImplementationVersion</key>
++			<integer>1</integer>
++			<key>CMExecutableArchitectures</key>
++			<array>
++				<string>x86_64</string>
++			</array>
++			<key>CMFactoryFunction</key>
++			<string>XeGfxVideoDecoder_CreateInstance</string>
++			<key>CMManufacturer</key>
++			<string>XeGfx</string>
++			<key>CMMatchingInfo</key>
++			<dict>
++				<key>VTCodecType</key>
++				<string>vp09</string>
++				<key>VTIsHardwareAccelerated</key>
++				<integer>1</integer>
++				<key>VTRating</key>
++				<integer>5000</integer>
++			</dict>
++		</dict>
++		<dict>
++			<key>CMClassID</key>
++			<string>com.apple.videotoolbox.videodecoder</string>
++			<key>CMClassImplementationID</key>
++			<string>org.xegfx.videodecoder.av1</string>
++			<key>CMClassImplementationName</key>
++			<string>XeGfx - AV1 - Intel video engine</string>
++			<key>CMClassImplementationVersion</key>
++			<integer>1</integer>
++			<key>CMExecutableArchitectures</key>
++			<array>
++				<string>x86_64</string>
++			</array>
++			<key>CMFactoryFunction</key>
++			<string>XeGfxVideoDecoder_CreateInstance</string>
++			<key>CMManufacturer</key>
++			<string>XeGfx</string>
++			<key>CMMatchingInfo</key>
++			<dict>
++				<key>VTCodecType</key>
++				<string>av01</string>
++				<key>VTIsHardwareAccelerated</key>
++				<integer>1</integer>
++				<key>VTRating</key>
++				<integer>5000</integer>
++			</dict>
++		</dict>
++		<dict>
++			<key>CMClassID</key>
++			<string>com.apple.videotoolbox.videoencoder</string>
++			<key>CMClassImplementationID</key>
++			<string>org.xegfx.videoencoder.avc</string>
++			<key>CMClassImplementationName</key>
++			<string>XeGfx H.264 Encoder</string>
++			<key>CMClassImplementationVersion</key>
++			<integer>1</integer>
++			<key>CMExecutableArchitectures</key>
++			<array>
++				<string>x86_64</string>
++			</array>
++			<key>CMFactoryFunction</key>
++			<string>XeGfxVideoEncoder_CreateInstance</string>
++			<key>CMManufacturer</key>
++			<string>XeGfx</string>
++			<key>CMMatchingInfo</key>
++			<dict>
++				<key>VTCodecType</key>
++				<string>avc1</string>
++				<key>VTIsHardwareAccelerated</key>
++				<integer>1</integer>
++				<key>VTRating</key>
++				<integer>5000</integer>
++				<key>VTQualityRating</key>
++				<integer>90</integer>
++			</dict>
++			<key>VTCodecName</key>
++			<string>H.264</string>
++			<key>VTEncoderName</key>
++			<string>XeGfx - H.264 - Intel GPU</string>
++		</dict>
++		<dict>
++			<key>CMClassID</key>
++			<string>com.apple.videotoolbox.videoencoder</string>
++			<key>CMClassImplementationID</key>
++			<string>org.xegfx.videoencoder.hevc</string>
++			<key>CMClassImplementationName</key>
++			<string>XeGfx HEVC Encoder</string>
++			<key>CMClassImplementationVersion</key>
++			<integer>1</integer>
++			<key>CMExecutableArchitectures</key>
++			<array>
++				<string>x86_64</string>
++			</array>
++			<key>CMFactoryFunction</key>
++			<string>XeGfxVideoEncoder_CreateInstance</string>
++			<key>CMManufacturer</key>
++			<string>XeGfx</string>
++			<key>CMMatchingInfo</key>
++			<dict>
++				<key>VTCodecType</key>
++				<string>hvc1</string>
++				<key>VTIsHardwareAccelerated</key>
++				<integer>1</integer>
++				<key>VTRating</key>
++				<integer>5000</integer>
++				<key>VTQualityRating</key>
++				<integer>90</integer>
++			</dict>
++			<key>VTCodecName</key>
++			<string>HEVC</string>
++			<key>VTEncoderName</key>
++			<string>XeGfx - HEVC - Intel GPU</string>
++		</dict>
++	</array>
++</dict>
++</plist>
+diff --git a/video/vt/xevt.c b/video/vt/xevt.c
+index 59227697..b3fdf98a 100644
+--- a/video/vt/xevt.c
++++ b/video/vt/xevt.c
+@@ -366,8 +366,16 @@ static OSStatus av_decodeFrame(DState *s, const uint8_t *p, size_t len, CVPixelB
+     if (!res && got) {
+         CVPixelBufferRef pb = NULL;
+         CVPixelBufferPoolRef pool = VTDecoderSessionGetPixelBufferPool(s->session);
+-        if (!pool || CVPixelBufferPoolCreatePixelBuffer(NULL, pool, &pb) || !pb) res = kVTVideoDecoderMalfunctionErr;
+-        else {
++        if (gw != s->w || gh != s->h) {
++            // a frame of another size than the session's: a buffer of its own size
++            CFDictionaryRef ios = CFDictionaryCreate(NULL, NULL, NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++            const void *k[] = { kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey }, *v[] = { ios, kCFBooleanTrue };
++            CFDictionaryRef a = CFDictionaryCreate(NULL, k, v, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++            if (CVPixelBufferCreate(NULL, (size_t)gw, (size_t)gh, s->pf, a, &pb)) pb = NULL;
++            CFRelease(a); CFRelease(ios);
++            if (!pb) res = kVTVideoDecoderMalfunctionErr;
++        } else if (!pool || CVPixelBufferPoolCreatePixelBuffer(NULL, pool, &pb) || !pb) res = kVTVideoDecoderMalfunctionErr;
++        if (pb) {
+             const double tc = nowms();
+             CVPixelBufferLockBaseAddress(pb, 0); xehost_surface = CVPixelBufferGetIOSurface(pb);
+             const unsigned w = (unsigned)CVPixelBufferGetWidth(pb), h = (unsigned)CVPixelBufferGetHeight(pb);
+@@ -613,6 +621,18 @@ __attribute__((visibility("default"))) int32_t NMXVT_Register(int rating)
+         const void *v[] = { codecs[i].id, codecs[i].name, nr, kCFBooleanTrue };
+         CFDictionaryRef info = CFDictionaryCreate(NULL, k, v, 4, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+         const OSStatus st = reg(codecs[i].c, info, (void *)create_instance);
++        if (codecs[i].c == kCMVideoCodecType_H264) {
++            // Session-1 retry slot: when AppleVideoDecoder (rating 400) fails beginSession after triggering NMXVT_Register,
++            // VT retries with skipIndex=1 (re-trying 400) then skipIndex=2; rating 300 wins before AppleH264SW (200).
++            const int s1r = 300;
++            CFNumberRef ns1 = CFNumberCreate(NULL, kCFNumberIntType, &s1r);
++            CFStringRef s1id = CFStringCreateWithFormat(NULL, NULL, CFSTR("%@.s1"), codecs[i].id);
++            CFMutableDictionaryRef s1 = CFDictionaryCreateMutableCopy(NULL, 0, info);
++            CFDictionarySetValue(s1, CFSTR("CMClassImplementationID"), s1id);
++            CFDictionarySetValue(s1, CFSTR("VTRating"), ns1);
++            reg(codecs[i].c, s1, (void *)create_instance);
++            CFRelease(s1); CFRelease(s1id); CFRelease(ns1);
++        }
+         if (gpu) {
+             // for a client that asks for this GPU (PreferredDecoderGPURegistryID), who gets it whatever its rating. An entry of its
+             // own, below everything: VideoToolbox puts a decoder that carries a GPU after those that carry none (measured on macOS 26)
+diff --git a/video/vt/xevtenc.c b/video/vt/xevtenc.c
+index 858484f1..f43deac3 100644
+--- a/video/vt/xevtenc.c
++++ b/video/vt/xevtenc.c
+@@ -399,14 +399,11 @@ static OSStatus create_instance(FourCharCode codec, CFAllocatorRef al, EncRef *o
+     return noErr;
+ }
+ 
+-// VideoToolbox lists the Metal devices while it creates a compression session, and that loads this library in a process with no
+-// Metal device of its own (a command-line tool). The session being created already has Apple's encoder and the next one would
+-// get ours: ffmpeg takes the parameter sets from one session and the frames from another, and the file would not decode. Such a
+-// process keeps Apple's encoders. XEVT_LATE=1 registers anyway. (The same check as NullMoth's libnvencvt.)
+-// The first frame does the same when its size is not a multiple of 16 (1080 lines): Apple's software encoder resizes it with Metal.
+-// AirPlay is let in: each of its sessions sends its own parameter sets, and there the software encoder takes about 0.4 s a frame.
+-// So is VideoToolbox's own service for encoding outside the program (VTEncoderXPCService), which lives on from one session to
+-// the next, but only with -xegfxairplay (issue 35): the kext then puts our IOGVACodec in the registry. XEVT_AIRPLAY=1 for a test.
++// Guard only mid-encode Metal loads (e.g. Apple's software encoder resizing a non-16-aligned frame inside
++// VTCompressionSessionEncodeFrame), so session 1 and session 2 never mix software/hardware parameter sets.
++// Loading during VTCompressionSessionCreate (via VTCopyRenderIDArrayForIORegistryKey) is allowed so VT's native
++// retry loop selects org.xegfx.videoencoder.* on session 1 itself.
++// AirPlay and VTEncoderXPCService (when -xegfxairplay / XEVT_AIRPLAY=1 is active, issue 35) are also allowed.
+ static bool airplay_on(void)
+ {
+     if (getenv("XEVT_AIRPLAY")) return true;
+@@ -428,7 +425,7 @@ static bool inside_session(void)
+     const int n = backtrace(bt, 64);
+     for (int i = 0; i < n; i++) {
+         Dl_info di;
+-        if (dladdr(bt[i], &di) && di.dli_sname && (strstr(di.dli_sname, "VTCompressionSession") || strstr(di.dli_sname, "VTVideoEncoder"))) return true;
++        if (dladdr(bt[i], &di) && di.dli_sname && strstr(di.dli_sname, "VTCompressionSessionEncodeFrame")) return true;
+     }
+     return false;
+ }
+@@ -465,6 +462,16 @@ void xevtenc_register(int rating, uint64_t gpu)
+             CFRelease(g);
+         }
+         LOG("registered %s encoder -> %d (rating %d)", i ? "HEVC" : "H.264", (int)reg(codecs[i].c, d, (void *)create_instance), rating);
++        // Session-1 retry slot below AppleGVAHEVCEncoder (rating 0) so VTCompressionSessionCreateWithOptions's
++        // skipIndex=2 retry finds our HW encoder on the very first session after Metal loads mid-creation.
++        const int s1r = -50;
++        CFNumberRef ns1 = CFNumberCreate(NULL, kCFNumberIntType, &s1r);
++        CFStringRef s1id = CFStringCreateWithFormat(NULL, NULL, CFSTR("%@.s1"), codecs[i].id);
++        CFMutableDictionaryRef s1 = CFDictionaryCreateMutableCopy(NULL, 0, d);
++        CFDictionarySetValue(s1, CFSTR("CMClassImplementationID"), s1id);
++        CFDictionarySetValue(s1, CFSTR("VTRating"), ns1);
++        reg(codecs[i].c, s1, (void *)create_instance);
++        CFRelease(s1); CFRelease(s1id); CFRelease(ns1);
+         CFRelease(d); CFRelease(sel);
+     }
+     CFRelease(both); CFRelease(nr);
