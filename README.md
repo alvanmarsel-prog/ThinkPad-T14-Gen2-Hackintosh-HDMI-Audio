@@ -15,7 +15,6 @@ Este repositorio está dedicado exclusivamente al ThinkPad T14 Gen 2 Intel y man
 
 - Guía detallada de Metal 3: [`docs/GUIA-METAL3.md`](docs/GUIA-METAL3.md)
 - Guía detallada de Metal 2: [`docs/GUIA-METAL2.md`](docs/GUIA-METAL2.md)
-- Parches y código fuente para desarrolladores: [`docs/DEVELOPERS.md`](docs/DEVELOPERS.md)
 
 ---
 
@@ -87,23 +86,37 @@ La app pide permisos de administrador de forma automática al ejecutarse.
 
 ---
 
-## 5. Estructura del repositorio
+## 5. Para desarrolladores (Ingeniería inversa y código abierto)
+
+Todo el código fuente, los parches y las notas técnicas del proyecto están abiertos para que otros desarrolladores puedan entender qué fallaba en Tiger Lake, cómo se investigó y cómo adaptar cada solución a otras laptops Intel (Tiger Lake, Alder Lake, Raptor Lake o Meteor Lake).
+
+👉 **[Leer la guía completa para desarrolladores (`docs/DEVELOPERS.md`)](docs/DEVELOPERS.md)**
+
+Incluye el desglose técnico de:
+- **Ingeniería inversa y herramientas usadas** (`nm`/`otool` sobre `AppleHDA` y `AppleIntelTGLGraphicsFramebuffer`, volcado de AIR IR en `metalfe`, registros MMIO/DBUF/GGTT contrastados con Linux `i915` y `drivers/thunderbolt`).
+- **Parches abiertos de Metal 3 ([`metal3/`](metal3/)):** fix de Object/Mesh Shaders en Sequoia (`mesh_lower.rs`), cursor por hardware en Pipe B HDMI (`XeGfxIntelFB`), mipmaps 3D/arrays (`nvmtl_vk.c`), kext standalone `XeGfxHdmiAudio` con barrera `IOHDACodecFunction`, fix S3 Master Mirror y suite de pruebas Metal 3.
+- **Parches abiertos de Metal 2 y Thunderbolt 4 ([`metal2/`](metal2/)):** las 7 causas raíz del audio HDMI + S3 en `WhateverXe`, decodificación VP9 8/10-bit HDR sin romper Safari, HEVC sin HuC, H.264 Pitch-Fix y los 5 arreglos de `OpenUSB4` para Dual NHI + S3.
+- **Código fuente de instaladores, ACPI y utilidades ([`shared/`](shared/)):** fuentes `.dsl`, daemons `t14fan`/`t14kbl`, apps de macOS y creadores de USB en C#.
+
+---
+
+## 6. Estructura del repositorio
 
 ```text
 ├── EFI-Metal3/           # OpenCore 1.0.8 para Edición Metal 3 (XeGfx)
 ├── EFI/                  # OpenCore 1.0.8 para Edición Clásica Metal 2 (WhateverXe)
 ├── docs/
-│   ├── GUIA-METAL3.md    # Guía completa de la Edición Metal 3
-│   ├── GUIA-METAL2.md    # Guía completa de la Edición Clásica Metal 2
-│   └── DEVELOPERS.md     # Parches, arquitectura técnica y cómo compilar/adaptar a otros equipos
-├── metal3/               # Parches XeGfx, XeGfxHdmiAudio, suite Metal 3 e instaladores de Metal 3
-├── metal2/               # Parches WhateverXe, HDMI Audio, HEVC/VP9, OpenUSB4 e instaladores de Metal 2
+│   ├── GUIA-METAL3.md    # Guía de usuario — Edición Metal 3
+│   ├── GUIA-METAL2.md    # Guía de usuario — Edición Clásica Metal 2
+│   └── DEVELOPERS.md     # Ingeniería inversa, parches y compilación para desarrolladores
+├── metal3/               # Parches XeGfx, XeGfxHdmiAudio, suite Metal 3 e instaladores Metal 3
+├── metal2/               # Parches WhateverXe, HDMI Audio, HEVC/VP9, OpenUSB4 e instaladores Metal 2
 └── shared/               # Fuentes ACPI (.dsl), daemons (t14fan, t14kbl) y utilidades compartidas
 ```
 
 ---
 
-## 6. Créditos
+## 7. Créditos
 
 - **Acidanthera & Dortania** (`OpenCore`, `Lilu`, `VirtualSMC`, `AppleALC`, `RestrictEvents`, `BlueToolFixup`, `NVMeFix`, `HibernationFixup`, `RTCMemoryFixup`).
 - **`XeGfx-intel-drivers`** (`rodgod-rr` / `watchthelight` / `NullMoth` / `metal2vulkan` / Mesa ANV) por la base de Metal 3 en Intel Xe.
