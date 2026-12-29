@@ -1,0 +1,181 @@
+diff --git a/translator/translator/src/mesh_lower.rs b/translator/translator/src/mesh_lower.rs
+index 3cf2ee7..64dc936 100644
+--- a/translator/translator/src/mesh_lower.rs
++++ b/translator/translator/src/mesh_lower.rs
+@@ -197,9 +197,46 @@ fn ty_val(arg: &str) -> (String, String) {
+         arg.rsplit(' ').next().unwrap_or("").to_string()
+     };
+     let mut ty = arg[..arg.len() - val.len()].trim().to_string();
+-    for a in ["noundef", "nocapture", "readonly", "writeonly", "nonnull"] {
+-        while ty.ends_with(a) {
+-            ty = ty[..ty.len() - a.len()].trim().to_string();
++    loop {
++        let mut changed = false;
++        for a in [
++            "noundef",
++            "nocapture",
++            "readonly",
++            "writeonly",
++            "nonnull",
++            "signext",
++            "zeroext",
++        ] {
++            if ty.ends_with(a)
++                && (ty.len() == a.len() || ty[..ty.len() - a.len()].ends_with(' '))
++            {
++                ty = ty[..ty.len() - a.len()].trim().to_string();
++                changed = true;
++            }
++        }
++        if ty.ends_with(')') {
++            if let Some(open) = ty.rfind('(') {
++                let prefix = &ty[..open];
++                if prefix.ends_with("captures")
++                    || prefix.ends_with("dereferenceable")
++                    || prefix.ends_with("dereferenceable_or_null")
++                {
++                    if let Some(sp) = prefix.rfind(' ') {
++                        ty = ty[..sp].trim().to_string();
++                        changed = true;
++                    }
++                }
++            }
++        }
++        if let Some(sp) = ty.rfind(" align ") {
++            if ty[sp + 7..].chars().all(|c| c.is_ascii_digit()) {
++                ty = ty[..sp].trim().to_string();
++                changed = true;
++            }
++        }
++        if !changed {
++            break;
+         }
+     }
+     if splat.is_some() {
+@@ -215,6 +252,62 @@ fn ty_val(arg: &str) -> (String, String) {
+     (ty, val)
+ }
+ 
++fn rewrite_mesh_handle_arg(line: &str, out_ty: &str, mesh_value: &str) -> String {
++    let (code, comment) = match line.find(';') {
++        Some(i) => (&line[..i], &line[i..]),
++        None => (line, ""),
++    };
++    let mut out = String::with_capacity(line.len() + 16);
++    let mut pos = 0usize;
++    while let Some(rel) = code[pos..].find(out_ty) {
++        let start = pos + rel;
++        let after_ty = start + out_ty.len();
++        if !code[after_ty..].starts_with(' ') {
++            out.push_str(&code[pos..after_ty]);
++            pos = after_ty;
++            continue;
++        }
++        let mut pdepth = 0i32;
++        let mut end_idx = code.len();
++        let bytes = code.as_bytes();
++        let mut i = after_ty;
++        while i < bytes.len() {
++            match bytes[i] {
++                b'(' => pdepth += 1,
++                b')' if pdepth > 0 => pdepth -= 1,
++                b')' | b',' | b'=' if pdepth == 0 => {
++                    end_idx = i;
++                    break;
++                }
++                b' ' if pdepth == 0 && code[i..].starts_with(" to ") => {
++                    end_idx = i;
++                    break;
++                }
++                _ => {}
++            }
++            i += 1;
++        }
++        let seg = &code[after_ty..end_idx];
++        let trimmed = seg.trim_end();
++        let tail_ws = &seg[trimmed.len()..];
++        let is_match = trimmed.ends_with(mesh_value)
++            && trimmed[..trimmed.len() - mesh_value.len()].ends_with(' ');
++        if is_match {
++            out.push_str(&code[pos..start]);
++            out.push_str(out_ty);
++            out.push_str(" %m2v.mesh");
++            out.push_str(tail_ws);
++            pos = end_idx;
++        } else {
++            out.push_str(&code[pos..after_ty]);
++            pos = after_ty;
++        }
++    }
++    out.push_str(&code[pos..]);
++    out.push_str(comment);
++    out
++}
++
+ fn bare_ptr_ty(ty: &str) -> String {
+     match ty.find('*') {
+         Some(i) => ty[..=i].to_string(),
+@@ -721,14 +814,7 @@ pub fn lower_mesh_linked(
+             if t == "}" {
+                 in_entry = false;
+             } else {
+-                for form in [
+-                    format!("{out_ty} {mesh_value}"),
+-                    format!("{out_ty} nocapture {mesh_value}"),
+-                ] {
+-                    for end in [",", ")"] {
+-                        l = l.replace(&format!("{form}{end}"), &format!("{out_ty} %m2v.mesh{end}"));
+-                    }
+-                }
++                l = rewrite_mesh_handle_arg(&l, out_ty, &mesh_value);
+             }
+         }
+         let lt = l.trim_start();
+@@ -2020,4 +2106,47 @@ mod mesh_lower_tests {
+         );
+         assert!(!m.kernel_ll.contains("ptr addrspace(7)"));
+     }
++
++    #[test]
++    fn an_opaque_mesh_with_llvm19_call_attrs_writes_through_m2v_mesh() {
++        let op = M42
++            .replace("%struct._mesh_t addrspace(7)*", "ptr addrspace(7)")
++            .replace("ptr addrspace(7) nocapture %0", "ptr addrspace(7) noundef nonnull captures(none) %0")
++            .replace("ptr addrspace(7) %0,", "ptr addrspace(7) noundef captures(none) %0,");
++        let m = lower_mesh(&op, "m_cols").expect("lowers");
++        let entry_body = body(&m.kernel_ll, "m_cols");
++        assert!(
++            entry_body
++                .contains("%m2v.mesh = getelementptr inbounds i8, ptr addrspace(1) %0, i32 %m2v.boff"),
++            "{entry_body}"
++        );
++        assert!(
++            entry_body.contains("(ptr addrspace(1) %m2v.mesh,"),
++            "entry did not forward %m2v.mesh when call arg had LLVM 19+ attrs:\n{entry_body}"
++        );
++        assert!(
++            !entry_body
++                .lines()
++                .skip(1)
++                .any(|l| l.contains("ptr addrspace(1) noundef")),
++            "entry still passed raw %0 with attrs instead of %m2v.mesh:\n{entry_body}"
++        );
++        // Also test direct-in-entry @air.set_*_mesh calls with Sequoia metalfe-32023.622 attrs
++        let direct = op
++            .replace(
++                "tail call fastcc void @_ZL9emit_quadN5metal4meshI1V1PLj8ELj4ELNS_8topologyE2EEEjDv4_fjj(ptr addrspace(7) noundef captures(none) %0, i32 noundef %4, <4 x float> noundef %8, i32 noundef %3, i32 noundef %9) #5",
++                "tail call void @air.set_position_mesh(ptr addrspace(7) noundef nonnull captures(none) %0, i32 0, <4 x float> %8) #5\n  tail call void @air.set_primitive_count_mesh(ptr addrspace(7) noundef captures(none) %0, i32 1) #5",
++            );
++        let md = lower_mesh(&direct, "m_cols").expect("direct lowers");
++        let db = body(&md.kernel_ll, "m_cols");
++        assert!(
++            db.contains("getelementptr inbounds i8, ptr addrspace(1) %m2v.mesh, i32 %m2v.mq"),
++            "direct set_position_mesh did not write via %m2v.mesh:\n{db}"
++        );
++        assert!(
++            !db.lines()
++                .any(|l| l.contains("getelementptr") && l.contains("%0,") && !l.contains("%m2v.mesh =")),
++            "a lowered mesh store still addressed %0 instead of %m2v.mesh:\n{db}"
++        );
++    }
+ }

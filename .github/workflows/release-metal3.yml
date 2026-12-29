@@ -1,0 +1,161 @@
+name: Build & Publish Metal 3 Edition Installers (macOS .dmg + Windows .exe)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.dev/metal3-macos-app/**'
+      - '.dev/metal3-windows-creator/**'
+      - '.dev/metal3-dev/**'
+      - 'EFI-Metal3/**'
+      - '.github/workflows/release-metal3.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-metal3-macos-app:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build native ThinkPad T14 Gen 2 Metal 3 Installer.app and .dmg
+        run: |
+          chmod +x .dev/metal3-macos-app/build-metal3-app.sh .dev/metal3-macos-app/t14-m3-helper.sh .dev/macos-app/make-icon.py
+          .dev/metal3-macos-app/build-metal3-app.sh build-metal3-macos 1
+          codesign --verify --deep --strict "build-metal3-macos/ThinkPad T14 Gen 2 Metal 3 Installer.app"
+          (cd build-metal3-macos && zip -ry "ThinkPad-T14-Gen2-Metal3-Installer.app.zip" "ThinkPad T14 Gen 2 Metal 3 Installer.app" >/dev/null)
+          ls -lh build-metal3-macos/
+
+      - name: Upload Metal 3 macOS app & DMG artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal3-macos-bundle
+          path: |
+            build-metal3-macos/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg
+            build-metal3-macos/ThinkPad-T14-Gen2-Metal3-Installer.app.zip
+
+  build-metal3-windows-and-release:
+    needs: build-metal3-macos-app
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Metal 3 macOS app & DMG
+        uses: actions/download-artifact@v4
+        with:
+          name: metal3-macos-bundle
+          path: dist-macos
+
+      - name: Pack embedded payload.zip (EFI-Metal3 + Metal 3 .app + tools)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stage = Join-Path $env:RUNNER_TEMP "t14-m3-win-payload"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          New-Item -ItemType Directory -Path (Join-Path $stage "tools") | Out-Null
+
+          Copy-Item -Recurse -Force "EFI-Metal3" (Join-Path $stage "EFI")
+          Copy-Item -Force ".dev/tools/macserial.exe" (Join-Path $stage "tools/macserial.exe")
+          Copy-Item -Force ".dev/tools/ocvalidate.exe" (Join-Path $stage "tools/ocvalidate.exe")
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory(
+            (Resolve-Path "dist-macos/ThinkPad-T14-Gen2-Metal3-Installer.app.zip").Path,
+            $stage
+          )
+
+          $zipPath = Join-Path (Resolve-Path ".dev/metal3-windows-creator").Path "payload.zip"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $stage,
+            $zipPath,
+            [System.IO.Compression.CompressionLevel]::Optimal,
+            $false
+          )
+          Write-Host "Metal 3 payload.zip created: $([math]::Round((Get-Item $zipPath).Length / 1MB, 2)) MB"
+
+      - name: Build single-file ThinkPad-T14-Gen2-Metal3-USB-Creator.exe (.NET 4.8)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet build .dev/metal3-windows-creator/ThinkPadT14Metal3UsbCreator.csproj -c Release -v minimal
+
+          $exe = ".dev/metal3-windows-creator/bin/Release/net48/ThinkPad-T14-Gen2-Metal3-USB-Creator.exe"
+          $dmg = "dist-macos/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg"
+          if (-not (Test-Path $exe)) { throw "Executable not found at $exe" }
+          if (-not (Test-Path $dmg)) { throw "DMG not found at $dmg" }
+
+          Add-Type -AssemblyName System.IO.Compression
+          $asm = [System.Reflection.Assembly]::LoadFile((Resolve-Path $exe).Path)
+          $stream = $asm.GetManifestResourceStream("payload.zip")
+          if ($null -eq $stream) { throw "Embedded resource payload.zip missing!" }
+          $zip = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Read)
+          $names = $zip.Entries | ForEach-Object { $_.FullName -replace '\\','/' }
+          foreach ($req in @(
+            "EFI/OC/Kexts/XeGfxHdmiAudio.kext/Contents/MacOS/XeGfxHdmiAudio",
+            "EFI/OC/Kexts/XeGfxWebKit.kext/Contents/MacOS/XeGfxWebKit",
+            "EFI/OC/config.plist",
+            "EFI/OC/config-install.plist",
+            "tools/macserial.exe",
+            "tools/ocvalidate.exe",
+            "ThinkPad T14 Gen 2 Metal 3 Installer.app/Contents/MacOS/ThinkPadT14Metal3Installer",
+            "ThinkPad T14 Gen 2 Metal 3 Installer.app/Contents/Resources/t14-m3-gui.js",
+            "ThinkPad T14 Gen 2 Metal 3 Installer.app/Contents/Resources/t14-m3-helper.sh"
+          )) {
+            if ($names -notcontains $req) {
+              throw "Missing required embedded file: $req"
+            }
+          }
+          $zip.Dispose()
+          $stream.Dispose()
+          Write-Host "Verified Metal 3 EFI + macOS .app + tools inside ThinkPad-T14-Gen2-Metal3-USB-Creator.exe!"
+
+          $hExe = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
+          $hDmg = (Get-FileHash -Algorithm SHA256 $dmg).Hash.ToLower()
+          @(
+            "$hExe  ThinkPad-T14-Gen2-Metal3-USB-Creator.exe",
+            "$hDmg  ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg"
+          ) | Out-File -Encoding ascii "SHA256SUMS-metal3.txt"
+
+      - name: Publish GitHub Release v3.0.0-metal3 (preserving v1.0.0 Metal 2 & v2.0.0 Universal)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = ".dev/metal3-windows-creator/bin/Release/net48/ThinkPad-T14-Gen2-Metal3-USB-Creator.exe"
+          $dmg = "dist-macos/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg"
+          $tag = "v3.0.0-metal3"
+          $notes = @'
+          ## ThinkPad T14 Gen 2 Intel — Edición Metal 3 (`v3.0.0-metal3`, XeGfx + Object/Mesh Shaders + Cursor HW HDMI + Audio HDMI v1.1.0 + S3)
+
+          > **Nota:** Esta edición **Metal 3** convive en paralelo con la edición clásica **Metal 2 (`v1.0.0`, WhateverXe)**, que permanece intacta en su propio release.
+
+          ### Qué incluye este release
+          1. **`ThinkPad-T14-Gen2-Metal3-USB-Creator.exe`** (Windows 10/11): crea el USB bootable GPT FAT32 + macOS Sequoia 15.8.x + `EFI-Metal3` (OpenCore 1.0.8 + `XeGfxHdmiAudio v1.1.0` + `XeGfxWebKit` + `OpenUSB4` + `PC711Probe`) + SMBIOS único + `ThinkPad T14 Gen 2 Metal 3 Installer.app`.
+          2. **`ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg`** (macOS): app nativa 1-clic que genera AMFIAnchor local (con AMFI activo), instala el stack **XeGfx Metal 3 parchado** (`NVMTLDriverXe.bundle` + `libnvmtl_translate.dylib` + `XeGfxIntelFB.kext` + AuxKC), sincroniza el EFI en el SSD sin tocar Windows y configura S3 + daemons ThinkPad.
+          3. **`XeGfx-Metal3-Binaries-v3.0.0.tar.gz`**: paquete binario completo (usado offline por el escritorio/USB o descargado automáticamente por la app de macOS).
+
+          ### Logros verificados en hardware real (`98 / 98 PASS`, `0 FAIL`)
+          - **Metal 3 real en Intel Tiger Lake Xe (`8086:9A49`):** suite endurecida de 102 tests (`98 PASS / 0 FAIL / 4 SKIP`), incluyendo `CAMetalLayer`, `CVMetalTextureCache` NV12, sRGB/HDR10, 4x MSAA subpíxel + `texture2d_ms`, BC1/BC3/BC5/BC7, SIMD32, derivados/discard/depth, layered RT, multihilo y 384 MB de churn VRAM.
+          - **Fix propio de compilador para Object + Mesh Shaders (`mesh_lower.rs`):** corrige la sustitución de `%outMesh.coerce -> %m2v.mesh` con atributos LLVM 19+ de macOS Sequoia 15.8.5 (`metalfe-32023.622`).
+          - **Fix propio de mipmaps 3D y Texture Arrays** (`nvmtl_vk.c`).
+          - **Cursor por Hardware independiente en Pipe B HDMI (`CUR_CTL_B`):** elimina la desaparición del cursor al reproducir video (YouTube 60 FPS) en pantalla HDMI.
+          - **Audio HDMI estéreo 48 kHz 100 % determinista (`XeGfxHdmiAudio.kext v1.1.0`):** barrera `IOHDACodecFunction` verificada en reinicio en caliente y tras suspensión S3.
+          - **Suspensión S3 limpia con HDMI Master Mirror** (`0` crashes de `WindowServer`).
+          '@
+
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $exe $dmg "SHA256SUMS-metal3.txt" --clobber
+            gh release edit $tag --title "ThinkPad T14 Gen 2 — Edición Metal 3 (v3.0.0-metal3)" --notes $notes
+          } else {
+            gh release create $tag $exe $dmg "SHA256SUMS-metal3.txt" `
+              --title "ThinkPad T14 Gen 2 — Edición Metal 3 (v3.0.0-metal3)" `
+              --notes $notes
+          }

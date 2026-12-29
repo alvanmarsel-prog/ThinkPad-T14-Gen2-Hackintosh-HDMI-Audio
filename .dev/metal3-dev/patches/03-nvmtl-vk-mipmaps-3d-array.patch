@@ -1,0 +1,63 @@
+diff --git a/plugin/nvmtl_vk.c b/plugin/nvmtl_vk.c
+index 142ecdd..5311139 100644
+--- a/plugin/nvmtl_vk.c
++++ b/plugin/nvmtl_vk.c
+@@ -12330,30 +12330,48 @@ int nvmtl_vk_cmd_image_gen_mipmaps(nvk_cmdbuf *c, nvk_image *img)
+     nvmtl_vk_cmd_barrier(c);
+     img_to(c, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+-    int32_t mw = (int32_t)img->w, mh = (int32_t)img->h;
++    const bool is3d = img->mtl_type == 7;                       // Metal 3D texture: VkImage is 3D, layers holds the depth
++    const uint32_t layers = img->layers ? img->layers : 1;      // array layers (2D array, cube, cube array) or depth slices (3D)
++    const uint32_t arrayLayers = is3d ? 1u : layers;
++    int32_t mw = (int32_t)img->w, mh = (int32_t)img->h, md = is3d ? (int32_t)layers : 1;
+     for (uint32_t i = 1; i < img->mips; i++) {
+-        VkImageSubresourceRange src = { VK_IMAGE_ASPECT_COLOR_BIT, i - 1, 1, 0, 1 };
++        VkImageSubresourceRange src = { VK_IMAGE_ASPECT_COLOR_BIT, i - 1, 1, 0, arrayLayers };
+         VkImageMemoryBarrier toSrc = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL,
+             VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+             VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, (VkImage)img->img, src };
+         pvkCmdPipelineBarrier(c->cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &toSrc);
+-        int32_t nw = mw > 1 ? mw / 2 : 1, nh = mh > 1 ? mh / 2 : 1;
+-        VkImageBlit b = { { VK_IMAGE_ASPECT_COLOR_BIT, i - 1, 0, 1 }, { { 0, 0, 0 }, { mw, mh, 1 } },
+-                          { VK_IMAGE_ASPECT_COLOR_BIT, i,     0, 1 }, { { 0, 0, 0 }, { nw, nh, 1 } } };
+-        pvkCmdBlitImage(c->cb, (VkImage)img->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+-                        (VkImage)img->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
+-        mw = nw; mh = nh;
++        int32_t nw = mw > 1 ? mw / 2 : 1, nh = mh > 1 ? mh / 2 : 1, nd = is3d ? (md > 1 ? md / 2 : 1) : 1;
++        if (is3d) {
++            // Each destination depth slice comes from the matching range of the source mip (2Z0..2Z1 averaged into Z).
++            for (int32_t dz = 0; dz < nd; dz++) {
++                const int32_t sz0 = (int32_t)((int64_t)dz * md / nd);
++                const int32_t sz1 = (int32_t)((int64_t)(dz + 1) * md / nd);
++                VkImageBlit b = { { VK_IMAGE_ASPECT_COLOR_BIT, i - 1, 0, 1 }, { { 0, 0, sz0 }, { mw, mh, sz1 } },
++                                  { VK_IMAGE_ASPECT_COLOR_BIT, i,     0, 1 }, { { 0, 0, dz },  { nw, nh, dz + 1 } } };
++                pvkCmdBlitImage(c->cb, (VkImage)img->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                                (VkImage)img->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
++            }
++        } else {
++            // Every array layer / cube face / cube-array slice gets its own mip chain.
++            for (uint32_t l = 0; l < layers; l++) {
++                VkImageBlit b = { { VK_IMAGE_ASPECT_COLOR_BIT, i - 1, l, 1 }, { { 0, 0, 0 }, { mw, mh, 1 } },
++                                  { VK_IMAGE_ASPECT_COLOR_BIT, i,     l, 1 }, { { 0, 0, 0 }, { nw, nh, 1 } } };
++                pvkCmdBlitImage(c->cb, (VkImage)img->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                                (VkImage)img->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
++            }
++        }
++        mw = nw; mh = nh; md = nd;
+     }
+     VkImageMemoryBarrier fin[2] = {
+         { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT,
+           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+           VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, (VkImage)img->img,
+-          { VK_IMAGE_ASPECT_COLOR_BIT, 0, img->mips - 1, 0, 1 } },
++          { VK_IMAGE_ASPECT_COLOR_BIT, 0, img->mips - 1, 0, arrayLayers } },
+         { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+           VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, (VkImage)img->img,
+-          { VK_IMAGE_ASPECT_COLOR_BIT, img->mips - 1, 1, 0, 1 } },
++          { VK_IMAGE_ASPECT_COLOR_BIT, img->mips - 1, 1, 0, arrayLayers } },
+     };
+     pvkCmdPipelineBarrier(c->cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0, NULL, 2, fin);
+     img->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;

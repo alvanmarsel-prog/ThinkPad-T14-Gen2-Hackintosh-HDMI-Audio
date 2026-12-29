@@ -1,0 +1,233 @@
+diff --git a/kexts/XeGfxIntelFB/xefb_hdmi_fb.h b/kexts/XeGfxIntelFB/xefb_hdmi_fb.h
+index 1b8e454..40ecd58 100644
+--- a/kexts/XeGfxIntelFB/xefb_hdmi_fb.h
++++ b/kexts/XeGfxIntelFB/xefb_hdmi_fb.h
+@@ -157,7 +157,13 @@ static IOPMPowerState kXeHdmiPowerStates[2] = {
+ class XeGfxHdmiFramebuffer : public IOFramebuffer {
+     OSDeclareDefaultStructors(XeGfxHdmiFramebuffer)
+ 
+-    static constexpr uint32_t kGgttBase = 0xfef00000u; // Inside i915 reserved [0xFEE00000, 0xFFF60000) top-of-GGTT
++    static constexpr uint32_t kGgttBase = 0xfef00000u;     // Inside i915 reserved [0xFEE00000, 0xFFF60000) top-of-GGTT
++    static constexpr uint32_t kCurGgttBase = 0xff700000u;  // 512 KiB Pipe B HW cursor right above 8 MiB scanout
++    static constexpr uint32_t kCurDim = 256u;
++    static constexpr uint32_t kCurSlotBytes = kCurDim * kCurDim * 4u;
++    static constexpr uint32_t kCurTotalBytes = 2u * kCurSlotBytes;
++    static constexpr uint32_t kCurLiveB = 0x710acu;        // CUR_SURFLIVE_B
++    static constexpr uint32_t kFrmCountB = 0x71040u;       // PIPE_FRMCOUNT_B
+     static constexpr uint32_t kMaxModes = XeTiming::Count;
+ 
+     IOPCIDevice *fPci = nullptr;
+@@ -175,6 +181,19 @@ class XeGfxHdmiFramebuffer : public IOFramebuffer {
+     IOPhysicalAddress fScanPhys = 0;
+     uint32_t fScanBytes = 0;
+ 
++    // Dedicated Pipe B Hardware Cursor (2x 256x256 ARGB double-buffered at GGTT 0xff700000)
++    IOBufferMemoryDescriptor *fCurMem = nullptr;
++    IOMemoryMap *fCurMap = nullptr;
++    uint32_t *fCurKva = nullptr;
++    uint64_t fCurPte[kCurTotalBytes / 4096u] = {};
++    IOSimpleLock *fCurLock = nullptr;
++    bool fCurReady = false;
++    bool fCurImg = false;
++    bool fCurVis = false;
++    unsigned fCurSlot = 0;
++    uint32_t fCurFrame = 0;
++    SInt32 fCurX = 0, fCurY = 0;
++
+     // Live HDMI EDID, mode list & Pipe B hardware state
+     uint8_t fEdid[256] = {};
+     unsigned fEdidLen = 0;
+@@ -268,6 +287,68 @@ class XeGfxHdmiFramebuffer : public IOFramebuffer {
+         return false;
+     }
+ 
++    static void curFlush(const void *p, size_t n) {
++        __asm__ __volatile__("mfence" ::: "memory");
++        for (uintptr_t a = (uintptr_t)p, e = a + n; a < e; a += 64)
++            __asm__ __volatile__("clflush (%0)" :: "r"(a) : "memory");
++        __asm__ __volatile__("mfence" ::: "memory");
++    }
++
++    void curWritePtes() {
++        if (!fR || !fCurReady) return;
++        volatile uint64_t *g = (volatile uint64_t *)((volatile uint8_t *)fR + 0x800000u) + (kCurGgttBase >> 12);
++        bool chg = false;
++        for (unsigned i = 0; i < kCurTotalBytes / 4096u; ++i) {
++            if (g[i] != fCurPte[i]) { g[i] = fCurPte[i]; chg = true; }
++        }
++        if (chg) { wr(0x101008, 1); (void)rd(0x101008); }
++    }
++
++    void curRegsWrite(SInt32 x, SInt32 y, bool on) {
++        if (!fR || !fCurReady || !fPipeB.active || fAsleep) return;
++        if (x <= -(SInt32)kCurDim || y <= -(SInt32)kCurDim || x >= 4096 || y >= 4096) on = false;
++        const uint32_t pos = (x < 0 ? (1u << 15) | (uint32_t)(-x & 0xfff) : (uint32_t)(x & 0xfff)) |
++                             (y < 0 ? (1u << 31) | ((uint32_t)(-y & 0xfff) << 16) : ((uint32_t)(y & 0xfff) << 16));
++        wr(XePipeB::CUR_POS_B, pos);
++        wr(XePipeB::CUR_CTL_B, on ? ((1u << 14) | 0x23u) : 0u); // trickle feed off, ARGB 256x256
++        wr(XePipeB::CUR_BASE_B, kCurGgttBase + fCurSlot * kCurSlotBytes); // arms CTL+POS+WM+BUF_CFG on Pipe B
++    }
++
++    void curFreeWait(unsigned slot) {
++        if (!fR || !fPipeB.active || fAsleep) return;
++        const uint32_t base = kCurGgttBase + slot * kCurSlotBytes;
++        for (int i = 0; i < 25 && fCurImg; ++i) {
++            if (fCurVis ? (rd(kCurLiveB) & ~0xfffu) != base : rd(kFrmCountB) != fCurFrame) return;
++            IOSleep(1);
++        }
++    }
++
++    bool allocCursor() {
++        if (fCurReady) return true;
++        int nohwc = 0;
++        if (PE_parse_boot_argn("-xeintelfbnohwc", &nohwc, sizeof nohwc) || !fR) return false;
++        IOBufferMemoryDescriptor *m = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
++            kernel_task, kIODirectionInOut, kCurTotalBytes, 0x7ffffff000ull);
++        if (!m || m->prepare() != kIOReturnSuccess) { if (m) m->release(); return false; }
++        IOMemoryMap *mp = m->createMappingInTask(kernel_task, 0, kIOMapAnywhere | kIOMapWriteCombineCache);
++        if (!mp) { m->complete(); m->release(); return false; }
++        uint32_t *kva = (uint32_t *)mp->getVirtualAddress();
++        for (unsigned i = 0; i < kCurTotalBytes / 4096u; ++i) {
++            IOByteCount len = 0;
++            const addr64_t pa = m->getPhysicalSegment((IOByteCount)i * 4096u, &len, kIOMemoryMapperNone);
++            if (!pa || (pa & 0xfffu)) { mp->release(); m->complete(); m->release(); return false; }
++            fCurPte[i] = pa | 1ull | (fIsMtl ? (1ull << 53) : 0ull);
++        }
++        bzero(kva, kCurTotalBytes);
++        curFlush(kva, kCurTotalBytes);
++        fCurLock = IOSimpleLockAlloc();
++        if (!fCurLock) { mp->release(); m->complete(); m->release(); return false; }
++        fCurMem = m; fCurMap = mp; fCurKva = kva; fCurReady = true;
++        curWritePtes();
++        IOLog("XeGfxHdmiFB: Pipe B hw cursor ready: %ux%u ARGB at GGTT 0x%08x\n", kCurDim, kCurDim, kCurGgttBase);
++        return true;
++    }
++
+     void publishTimingLocked(unsigned modeId) {
+         const XeTiming::Mode &m = XeTiming::get(modeId);
+         uint32_t t[NVK5_TIMING_WORDS] = {};
+@@ -354,6 +435,12 @@ class XeGfxHdmiFramebuffer : public IOFramebuffer {
+         unsigned outMode = (fOutMode && XeTiming::valid(fOutMode)) ? fOutMode : modeId;
+         const XeTiming::Mode &o = XeTiming::get(outMode);
+         const bool ok = XePipeB::enableNative(io, fPipeB, outMode, m.h, m.v, kGgttBase, rb, fEdidLen ? fEdid : nullptr, fEdidLen, !force);
++        if (ok && fCurReady && fCurLock) {
++            IOInterruptState is = IOSimpleLockLockDisableInterrupt(fCurLock);
++            curWritePtes();
++            if (fCurImg && fCurVis) curRegsWrite(fCurX, fCurY, true);
++            IOSimpleLockUnlockEnableInterrupt(fCurLock, is);
++        }
+         IOLog("XeGfxHdmiFB: lightMode%s scan=%u out=%u (%ux%u -> %ux%u@%u.%03u Hz pitch %u) hpd=%08x -> %s (err=%u eld=%u)\n",
+               force ? " forced" : "", modeId, outMode, m.h, m.v, o.h, o.v, o.millihz / 1000, o.millihz % 1000, rb,
+               rd(XeHDMI::HPD), ok ? "OK" : "FAIL", fPipeB.errStep, fPipeB.eldBytes);
+@@ -615,6 +702,7 @@ public:
+     bool start(IOService *provider) override {
+         if (!fPci || !fR || !fLock) return false;
+         if (!allocScanout()) return false;
++        allocCursor();
+         IOLockLock(fLock);
+         hpdEnable("start");
+         probeEdidLocked();
+@@ -671,6 +759,11 @@ public:
+         OSSafeReleaseNULL(fScanMap);
+         if (fScanMem) { fScanMem->complete(); OSSafeReleaseNULL(fScanMem); }
+         fScanKva = nullptr;
++        fCurReady = false;
++        if (fCurLock) { IOSimpleLockFree(fCurLock); fCurLock = nullptr; }
++        OSSafeReleaseNULL(fCurMap);
++        if (fCurMem) { fCurMem->complete(); OSSafeReleaseNULL(fCurMem); }
++        fCurKva = nullptr;
+         IOFramebuffer::stop(provider);
+     }
+ 
+@@ -812,10 +905,67 @@ public:
+         return IOFramebuffer::setAttribute(attribute, value);
+     }
+     IOReturn getAttribute(IOSelect attribute, uintptr_t *value) override {
+-        if (attribute == kIOHardwareCursorAttribute) { if (value) *value = 0; return kIOReturnSuccess; }
++        if (attribute == kIOHardwareCursorAttribute) { if (value) *value = fCurReady ? 1 : 0; return kIOReturnSuccess; }
+         if (attribute == kIOWindowServerActiveAttribute) { if (value) *value = 1; return kIOReturnSuccess; }
+         return IOFramebuffer::getAttribute(attribute, value);
+     }
++    IOReturn setCursorImage(void *img) override {
++        if (!fCurReady || !fCurKva || !fCurLock) return IOFramebuffer::setCursorImage(img);
++        const size_t bytes = kCurSlotBytes;
++        uint32_t *st = (uint32_t *)IOMalloc(bytes);
++        if (!st) return kIOReturnNoMemory;
++        bzero(st, bytes);
++        IOHardwareCursorDescriptor d; bzero(&d, sizeof d);
++        d.majorVersion = kHardwareCursorDescriptorMajorVersion;
++        d.minorVersion = kHardwareCursorDescriptorMinorVersion;
++        d.width = kCurDim; d.height = kCurDim; d.bitDepth = 32;
++        d.supportedSpecialEncodings = kTransparentEncodedPixel;
++        IOHardwareCursorInfo ci; bzero(&ci, sizeof ci);
++        ci.majorVersion = kHardwareCursorInfoMajorVersion;
++        ci.minorVersion = kHardwareCursorInfoMinorVersion;
++        ci.hardwareCursorData = (UInt8 *)st;
++        const bool ok = convertCursorImage(img, &d, &ci) && ci.cursorWidth && ci.cursorHeight &&
++                        ci.cursorWidth <= kCurDim && ci.cursorHeight <= kCurDim;
++        const unsigned slot = fCurSlot ^ 1u;
++        if (ok) {
++            curFreeWait(slot);
++            uint32_t *to = fCurKva + slot * (kCurSlotBytes / 4u);
++            for (unsigned y = 0; y < kCurDim; ++y) {
++                for (unsigned x = 0; x < kCurDim; ++x) {
++                    const uint32_t p = (y < ci.cursorHeight && x < ci.cursorWidth) ? st[y * ci.cursorWidth + x] : 0u;
++                    const uint32_t a = p >> 24;
++                    const uint32_t r = (((p >> 16) & 255u) * a + 127u) / 255u;
++                    const uint32_t g = (((p >> 8)  & 255u) * a + 127u) / 255u;
++                    const uint32_t b = ((p & 255u) * a + 127u) / 255u;
++                    to[y * kCurDim + x] = (a << 24) | (r << 16) | (g << 8) | b;
++                }
++            }
++            curFlush(to, kCurSlotBytes);
++        }
++        IOFree(st, bytes);
++        static unsigned n = 0;
++        if (++n <= 4) IOLog("XeGfxHdmiFB: hw cursor image %u: %s %ux%u\n", n, ok ? "ok" : "declined", (unsigned)ci.cursorWidth, (unsigned)ci.cursorHeight);
++        if (!ok) return kIOReturnUnsupported;
++        IOInterruptState is = IOSimpleLockLockDisableInterrupt(fCurLock);
++        curWritePtes();
++        fCurSlot = slot;
++        fCurImg = true;
++        if (fPipeB.active && !fAsleep) fCurFrame = rd(kFrmCountB);
++        curRegsWrite(fCurX, fCurY, fCurVis);
++        IOSimpleLockUnlockEnableInterrupt(fCurLock, is);
++        return kIOReturnSuccess;
++    }
++    IOReturn setCursorState(SInt32 x, SInt32 y, bool visible) override {
++        if (!fCurReady || !fCurLock) return IOFramebuffer::setCursorState(x, y, visible);
++        IOInterruptState is = IOSimpleLockLockDisableInterrupt(fCurLock);
++        if (fCurVis != visible && fPipeB.active && !fAsleep) fCurFrame = rd(kFrmCountB);
++        fCurX = x; fCurY = y; fCurVis = visible;
++        curRegsWrite(x, y, visible && fCurImg);
++        IOSimpleLockUnlockEnableInterrupt(fCurLock, is);
++        static unsigned n = 0;
++        if (++n <= 4) IOLog("XeGfxHdmiFB: hw cursor state %u: %d,%d %s (pipe=%d)\n", n, (int)x, (int)y, visible ? "shown" : "hidden", fPipeB.active);
++        return kIOReturnSuccess;
++    }
+     IOReturn setAttributeForConnection(IOIndex idx, IOSelect attribute, uintptr_t value) override {
+         switch (attribute) {
+         case kConnectionPower: case kConnectionColorModesSupported: case kConnectionColorDepthsSupported:
+diff --git a/kexts/XeGfxIntelFB/xefb_hdmi_pipeb.h b/kexts/XeGfxIntelFB/xefb_hdmi_pipeb.h
+index 51fb7d0..91cfe4e 100644
+--- a/kexts/XeGfxIntelFB/xefb_hdmi_pipeb.h
++++ b/kexts/XeGfxIntelFB/xefb_hdmi_pipeb.h
+@@ -491,10 +491,15 @@ template <class IO> static bool enableNative(IO &io, State &st, unsigned modeId,
+         io.write(PS_WIN_SZ_1_B, 0);
+     }
+ 
+-    // 7. Pipe B Primary Plane 1 (linear XRGB8888, DBUF Slice 1 full 1024 blocks, Cursor B off -> WindowServer composites cursor cleanly!)
++    // 7. Pipe B Primary Plane 1 (DBUF Slice 1 blocks 1024..2015) + Hardware Cursor B (blocks 2016..2047)
++    //    Cursor starts disabled here and is armed by XeGfxHdmiFramebuffer::curRegsLocked() when visible.
+     io.write(CUR_CTL_B, 0);
+-    io.write(CUR_BUF_CFG_B, 0);
+-    io.write(PLANE_BUF_CFG_1_B, (0x7ffu << 16) | 0x400u);
++    io.write(CUR_BASE_B, 0);
++    io.write(CUR_BUF_CFG_B, (0x7ffu << 16) | 0x7e0u);
++    const uint32_t cwmA = io.read(CUR_WM0_A);
++    io.write(CUR_WM0_B, ((cwmA & (1u << 31)) && (cwmA & 0x7ffu) <= 32u) ? cwmA : ((1u << 31) | (3u << 14) | 8u));
++    for (unsigned l = 1; l <= 7; ++l) io.write(CUR_WM0_B + l * 4u, 0);
++    io.write(PLANE_BUF_CFG_1_B, (0x7dfu << 16) | 0x400u);
+     io.write(PLANE_WM0_1_B, 0x80008060u);
+     for (unsigned l = 1; l <= 7; ++l) io.write(PLANE_WM0_1_B + l * 4u, 0);
+     io.write(PLANE_WM_TRANS_1_B, 0);

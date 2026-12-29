@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>ThinkPad-T14-Gen2-Metal3-USB-Creator</AssemblyName>
+    <RootNamespace>ThinkPadT14Metal3UsbCreator</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <Optimize>true</Optimize>
+    <Version>3.0.0</Version>
+    <Product>ThinkPad T14 Gen 2 Metal 3 Hackintosh USB Creator</Product>
+    <Description>Creador automático de USB macOS Sequoia 15.8.x + OpenCore 1.0.8 + XeGfx Metal 3 (Object+Mesh Shaders, Cursor HW HDMI, Audio HDMI v1.1.0, S3) para ThinkPad T14 Gen 2 Intel</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Management" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="payload.zip" LogicalName="payload.zip" Condition="Exists('payload.zip')" />
+  </ItemGroup>
+</Project>

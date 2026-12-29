@@ -1,19 +1,57 @@
-# Universal Hackintosh 1-Click Creator (`v2.0.0`) & ThinkPad T14 Gen 2 Intel (`v1.0.0`)
+# ThinkPad T14 Gen 2 Intel — Metal 3 Edition (`v3.0.0-metal3`) & Metal 2 Edition (`v1.0.0`)
 
 [![macOS](https://img.shields.io/badge/macOS-Sequoia%2015.8.5%20(24H350)-blue.svg)]()
 [![OpenCore](https://img.shields.io/badge/OpenCore-1.0.8%20RELEASE-green.svg)]()
-[![Universal v2.0](https://img.shields.io/badge/Release%20v2.0.0-Universal%201--Click%20(Intel%206th--14th%20Gen)-success.svg)]()
-[![WhateverXe](https://img.shields.io/badge/WhateverXe-0.9.0%20HDMI%20%2B%20S3%20%2B%20HEVC%20%2B%20VP9-orange.svg)]()
+[![Metal 3](https://img.shields.io/badge/Metal%203-98%2F98%20PASS%20%2B%20Mesh%20Shaders-blueviolet.svg)]()
+[![HDMI Audio](https://img.shields.io/badge/HDMI%20Audio-v1.1.0%2048kHz%20%2B%20Pipe%20B%20HW%20Cursor-brightgreen.svg)]()
+[![WhateverXe](https://img.shields.io/badge/Metal%202%20Legacy-WhateverXe%200.9.0%20(v1.0.0)-orange.svg)]()
 [![Thunderbolt 4](https://img.shields.io/badge/Thunderbolt%204%20%2F%20USB4-OpenUSB4%2040Gb%2Fs%20%2B%20S3-0071C5.svg)]()
 
-Este repositorio mantiene **dos ediciones oficiales e independientes en GitHub Releases**, ambas construidas con **OpenCore 1.0.8 RELEASE**, el tema minimalista **`PureMinimal`** y todos los avances de ingeniería inversa desarrollados y verificados en hardware real:
+Este repositorio mantiene **dos ediciones oficiales e independientes para Lenovo ThinkPad T14 Gen 2 Intel (`20W1`, Tiger Lake-U `i5-1145G7`, Intel Iris Xe `8086:9A49`)**, construidas con **OpenCore 1.0.8 RELEASE** y el tema **`PureMinimal`** — sin mezclarlas entre sí:
 
-1. **[`Release v2.0.0` — Edición Universal 1-Clic](#1-edición-universal-1-clic-release-v200--intel-6ª-a-14ª-gen):** generador automático y 100 % determinista para **cualquier PC o Laptop Intel de 6ª a 14ª generación** (escanea tu hardware en Windows, compila un EFI a medida validado con `ocvalidate 1.0.8` y completa todo en macOS con 1 clic).
-2. **[`Release v1.0.0` — Edición Dedicada ThinkPad T14 Gen 2 Intel](#2-edición-dedicada-thinkpad-t14-gen-2-intel-release-v100):** paquete calibrado al milímetro para **Lenovo ThinkPad T14 Gen 2 Intel (`20W1`, Tiger Lake-U)** con **42/42 verificaciones en verde**, Audio HDMI + Hotplug + S3, Thunderbolt 4 Dual NHI, QuickSync H.264/HEVC/VP9 8 y 10-bit HDR y daemons EC ThinkPad.
+1. **[`Release v3.0.0-metal3` — Edición Metal 3 (`XeGfx` + Object/Mesh Shaders + Cursor HW HDMI + Audio HDMI v1.1.0 + S3)](#0-nueva-edición-metal-3-para-thinkpad-t14-gen-2-release-v300-metal3):** aceleración **Metal 3 completa** verificada en vivo (**98/98 PASS, 0 FAIL** en suite endurecida de 102 tests), con parches propios en el compilador SPIR-V/AIR (`mesh_lower.rs`), mipmaps 3D/arrays (`nvmtl_vk.c`), **cursor por hardware independiente en Pipe B HDMI** (inmune a video 60 FPS en YouTube), **Audio HDMI 48 kHz 100 % determinista (`XeGfxHdmiAudio v1.1.0`)**, suspensión **S3 real** y AMFI activo (`AMFIAnchor`).
+2. **[`Release v1.0.0` — Edición Clásica Metal 2 (`WhateverXe 0.9.0`)](#2-edición-clásica-metal-2-thinkpad-t14-gen-2-intel-release-v100):** se conserva **100 % intacta** en su propia carpeta `EFI/` y su propio release (`v1.0.0`), ideal si necesitas QuickSync VP9/HEVC HW sobre `WhateverXe`.
+
+> 🌟 **Nota:** El instalador universal para otras PC/Laptops Intel (6ª–14ª Gen) vive en su propio repositorio dedicado [**`alvanmarsel-prog/OpenCore-Universal-AutoBuilder`**](https://github.com/alvanmarsel-prog/OpenCore-Universal-AutoBuilder) (y en el release histórico `v2.0.0`); este repositorio está enfocado en la ingeniería dedicada del **ThinkPad T14 Gen 2 Intel**.
 
 ---
 
-## 1. Edición Universal 1-Clic (`Release v2.0.0` — Intel 6ª a 14ª Gen)
+## 0. NUEVA Edición Metal 3 para ThinkPad T14 Gen 2 (`Release v3.0.0-metal3`)
+
+Descarga directa desde **[GitHub Releases (`v3.0.0-metal3`)](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/tag/v3.0.0-metal3)**:
+
+| Plataforma | Descarga directa (`v3.0.0-metal3`) | Qué incluye |
+|---|---|---|
+| **Windows 10 / 11** | [`ThinkPad-T14-Gen2-Metal3-USB-Creator.exe`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v3.0.0-metal3/ThinkPad-T14-Gen2-Metal3-USB-Creator.exe) | Formateo GPT FAT32 + descarga oficial de macOS Sequoia 15.8.x + **`EFI-Metal3`** (OpenCore 1.0.8 + `XeGfxHdmiAudio v1.1.0` + `XeGfxWebKit` + `OpenUSB4` + `PC711Probe`) + SMBIOS único (`macserial.exe`) + `ThinkPad T14 Gen 2 Metal 3 Installer.app` en el USB *(soporta copia automática del payload offline si se coloca junto al `.exe`)* |
+| **macOS** | [`ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v3.0.0-metal3/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg) | App nativa **`ThinkPad T14 Gen 2 Metal 3 Installer.app`** (1 clic): genera clave local **AMFIAnchor** (AMFI ON, sin `amfi=0x80`), instala nuestro stack Metal 3 parchado (`NVMTLDriverXe.bundle` + `libnvmtl_translate.dylib` + `XeGfxIntelFB.kext` + AuxKC atómica), sincroniza `EFI-Metal3` al SSD sin tocar Windows y configura S3 + daemons |
+| **Payload Offline** | [`XeGfx-Metal3-Binaries-v3.0.0.tar.gz`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v3.0.0-metal3/XeGfx-Metal3-Binaries-v3.0.0.tar.gz) | Binarios Metal 3 compilados y verificados (descargado automáticamente por la app de macOS, o descomprimible junto a ella para instalación 100 % sin internet) |
+
+### Logros técnicos verificados en Metal 3 (`98 / 98 PASS`, `0 FAIL`)
+
+| Logro | Problema resuelto | Verificación en vivo |
+|---|---|---|
+| **Metal 3 real en Intel Tiger Lake (`8086:9A49`)** | Suite endurecida de **102 tests** (eliminando falsos positivos y añadiendo 12 tests reales de apps/juegos: `CAMetalLayer`, `CVMetalTextureCache` NV12→BT.709, sRGB/HDR10, 4× MSAA subpíxel + `texture2d_ms`, BC1/BC3/BC5/BC7, SIMD32, derivados/discard/depth, layered RT, multihilo y 384 MB churn VRAM). | **`TOTAL 102 — 98 PASS / 0 FAIL / 4 SKIP`** (`34.3s`) |
+| **Fix propio de compilador para Object + Mesh Shaders (`mesh_lower.rs`)** | En macOS Sequoia 15.8.5 (`metalfe-32023.622`, LLVM 19+), las llamadas `@air.set_*_mesh` llevan atributos intermedios (`noundef`, `nonnull`, `captures(none)`), haciendo fallar la sustitución `%outMesh.coerce → %m2v.mesh` y dibujando 0 píxeles. | **`rw_mesh_object_shaders` PASS** (`left=255,0,0 right=0,255,0`) + **26/26** unit tests Rust |
+| **Fix propio de mipmaps 3D y Texture Arrays (`nvmtl_vk.c`)** | `nvmtl_vk_cmd_image_gen_mipmaps` solo generaba mipmaps para slice 0. | **`blit_mipmap_generation_array_3d` PASS** |
+| **Cursor por Hardware independiente en HDMI Pipe B (`CUR_CTL_B`)** | Con cursor por software en Pipe B, reproducir video a 60 FPS (YouTube) sobreescribía el framebuffer y hacía desaparecer el mouse al quedarse quieto. Implementamos cursor HW doble-buffer `256×256` en GGTT `0xff700000` + DBUF `2016..2047` escalado automáticamente por el panel fitter Pipe B. | `Pipe B hw cursor ready` en vivo; cursor fijo sobre video 60 FPS |
+| **Audio HDMI 48 kHz 100 % determinista (`XeGfxHdmiAudio.kext v1.1.0`)** | Desensamblando `AppleHDA` demostramos que `AppleHDACodecGeneric::start()` crea los `FunctionGroup` antes de publicar `AppleHDACodec`. Movimos la barrera a `IOHDACodecFunction` (`IOProbeScore=10000`) + guarda `hasHdmiCodecObj()` contra kernel panic `NULL+0x158`. | `0x65f10=0xc0000000`, **`MS-HDMI-RX 48000 Hz`** en reinicio en caliente y tras S3 |
+| **Suspensión S3 real con HDMI Master Mirror + Audio + Metal 3** | Resuelto deadlock de `WindowServer` en `CoreDisplay::displayDidWake` entregando `kIOFBNotifyDidWake` desde el hilo de energía compartido + restauración diferida de HPD/Pipe B. | S3 real verificado (`0` crashes de `WindowServer`, audio HDMI + Metal 3 activos al despertar) |
+
+### 👨‍💻 Sección para Desarrolladores — Cómo adaptar nuestro código Metal 3 a tu equipo
+
+Todo el código fuente, los parches modulares y la suite de 102 tests están publicados dentro de **[`.dev/metal3-dev/`](.dev/metal3-dev/)** junto con la guía técnica completa **[`.dev/metal3-dev/DEVELOPERS-METAL3.md`](.dev/metal3-dev/DEVELOPERS-METAL3.md)**:
+
+- **Parches listos para `git apply` sobre [`XeGfx-intel-drivers`](https://github.com/rodgod-rr/XeGfx-intel-drivers):**
+  - [`01-mesh-lower-llvm19-attrs.patch`](.dev/metal3-dev/patches/01-mesh-lower-llvm19-attrs.patch) — **100 % universal** para arreglar Metal 3 Object+Mesh Shaders en Sequoia 15+ (cualquier GPU Intel Xe/Arc).
+  - [`02-xegfxintelfb-hdmi-hw-cursor.patch`](.dev/metal3-dev/patches/02-xegfxintelfb-hdmi-hw-cursor.patch) — Cursor por hardware en Pipe B HDMI (`CUR_CTL_B`/`CUR_POS_B`/`CUR_BASE_B`, DBUF Slice 1 `2016..2047`).
+  - [`03-nvmtl-vk-mipmaps-3d-array.patch`](.dev/metal3-dev/patches/03-nvmtl-vk-mipmaps-3d-array.patch) — Generación de mipmaps en 2D Arrays, Cubemaps y 3D.
+  - [`04-xegfx-t14g2-complete-vs-upstream.patch`](.dev/metal3-dev/patches/04-xegfx-t14g2-complete-vs-upstream.patch) — Diff completo contra upstream `v0.3.2-beta.1` (incluye DDI B/Pipe B nativo, S3 Master Mirror y `tglPrepareHdaEarly`).
+- **Kext standalone [`XeGfxHdmiAudio v1.1.0`](.dev/metal3-dev/src/XeGfxHdmiAudio/):** código C++ completo con barrera `IOHDACodecFunction` adaptable a otros Codec IDs Intel (`0x80862812` TGL, `0x80862815` ADL, `0x8086281c` RPL).
+- **Suite endurecida de 102 tests Metal 3 ([`.dev/metal3-dev/tests/metal3-suite/`](.dev/metal3-dev/tests/metal3-suite/)):** compila con `bash build.sh` y ejecuta `./build/phase6-tests/metaltests` para auditar cualquier driver Metal 3 en macOS sin falsos positivos.
+
+---
+
+## 1. Edición Universal 1-Clic (`Release v2.0.0` — Repositorio Independiente)
 
 > 🌟 **Repositorio oficial dedicado de la herramienta Universal:** [**`alvanmarsel-prog/OpenCore-Universal-AutoBuilder`**](https://github.com/alvanmarsel-prog/OpenCore-Universal-AutoBuilder) *(con `README` en Inglés + Español, Releases propios y arquitectura limpia para cualquier PC/Laptop Intel 6ª–14ª Gen).*
 
@@ -47,7 +85,7 @@ Descarga directa desde **[GitHub Releases (`v2.0.0`)](https://github.com/alvanma
 
 ---
 
-## 2. Edición Dedicada ThinkPad T14 Gen 2 Intel (`Release v1.0.0`)
+## 2. Edición Clásica Metal 2 ThinkPad T14 Gen 2 Intel (`Release v1.0.0`)
 
 Build específica y afinada al detalle para **Lenovo ThinkPad T14 Gen 2 Intel (`20W1` / `20W0`, Core i5-1145G7 / i5-1135G7 Tiger Lake-U, Intel Iris Xe `8086:9A49`, Dual NHI Thunderbolt 4 `8086:9A1B` + `8086:9A1D`)**.
 
@@ -105,7 +143,7 @@ Verificado en hardware real (**Lenovo ThinkPad T14 Gen 2 Intel `20W1S55C0M`**, B
 |---|---|---|
 | **Lector de huellas (Touch ID)** | ❌ No soportado | Touch ID exige el coprocesador Apple Secure Enclave; imposible en hardware PC. |
 | **Hubs multipuerto USB-C → HDMI baratos** | ⚠️ Inestable | Los hubs económicos que multiplexan USB 3.0 + video en 2 carriles DisplayPort sobre el PHY Dekel pueden fallar al entrenar o mostrar interferencias. Usa el **HDMI integrado** (DDI B) o un adaptador USB-C → HDMI/DP de buena calidad. |
-| **Metal 3 y Apple Intelligence** | ❌ No soportado | Exclusivos de Apple Silicon y GPUs más recientes con soporte Metal 3 en macOS. |
+| **Metal 3 (Edición `v3.0.0-metal3`)** | ✅ **Soportado en `v3.0.0-metal3`** | En la edición Metal 2 (`v1.0.0` WhateverXe) no aplica; en la nueva **[Edición Metal 3 (`v3.0.0-metal3`)](#0-nueva-edición-metal-3-para-thinkpad-t14-gen-2-release-v300-metal3)** corre con **98/98 PASS**, Object+Mesh Shaders y Audio HDMI v1.1.0. *(Apple Intelligence sigue siendo exclusivo de Apple Silicon).* |
 | **Decodificación AV1 por hardware** | ❌ Solo CPU (SW) | Ningún Mac Intel incluyó backend GVA/AVD de AV1; en 1080p `dav1d` corre fluido por CPU (~8–15 %) y en 4K YouTube usa nuestro **VP9 HW**. |
 
 ---
