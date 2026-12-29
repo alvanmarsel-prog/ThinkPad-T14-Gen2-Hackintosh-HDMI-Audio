@@ -14,7 +14,7 @@ TOOLS_SRC="${RES_DIR}/tools"
 STATE_DIR="/Library/Application Support/ThinkPadT14Metal3"
 SIGN_DIR="/Library/Application Support/XeGfx Setup Signing"
 BACKUP_ROOT="/Library/XeGfx-G15/backup"
-EXPECTED_XLATE_SHA="86999899553ab54b1bf5ac7602b97d26a8f5453b0449086123f79dddf8d6b176"
+EXPECTED_XLATE_SHA="2f9abbe7fceba82d8efc4e6020e4af740d8bc910fdde83f50d7ee063818e69fa"
 
 log_info() { echo "[INFO] $*"; }
 log_ok()   { echo "[ OK ] $*"; }
@@ -443,9 +443,37 @@ cmd_apply_postinstall() {
     chome="$(console_home)"
 
     if [[ ",$tasks_csv," == *",pmset,"* ]]; then
-        log_info "Configurando suspensión S3 pura (pmset)..."
+        log_info "Configurando suspensión S3 pura + perfil energía Display 12 DMC 2.12 (0x3804f)..."
         pmset -a hibernatemode 0 standby 0 autopoweroff 0 powernap 0 tcpkeepalive 0 proximitywake 0 ttyskeepawake 0 2>/dev/null || true
-        log_ok "S3 Sleep puro configurado."
+        pmset -b lowpowermode 1 2>/dev/null || true
+        pmset -c lowpowermode 0 2>/dev/null || true
+        mkdir -p /Library/LaunchDaemons
+        cat > /Library/LaunchDaemons/org.xegfx.power-profile.plist <<'EOP'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>org.xegfx.power-profile</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>for i in 1 2 3 4 5 6 7 8 9 10; do if /usr/sbin/sysctl -n debug.xefb_power; then break; fi; /bin/sleep 1; done; /usr/sbin/sysctl -w debug.xefb_power=229455 || true</string>
+  </array>
+  <key>StandardOutPath</key>
+  <string>/dev/null</string>
+  <key>StandardErrorPath</key>
+  <string>/dev/null</string>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>
+EOP
+        chmod 644 /Library/LaunchDaemons/org.xegfx.power-profile.plist
+        chown root:wheel /Library/LaunchDaemons/org.xegfx.power-profile.plist
+        launchctl bootstrap system /Library/LaunchDaemons/org.xegfx.power-profile.plist 2>/dev/null || true
+        log_ok "S3 Sleep puro y perfil Display 12 (0x3804f + DMC 2.12) configurados."
     fi
 
     if [[ ",$tasks_csv," == *",antiupdate,"* ]]; then
@@ -632,7 +660,7 @@ cmd_auto_phase2() {
 }
 
 cmd_diagnostics() {
-    echo "=== DIAGNÓSTICO THINKPAD T14 GEN 2 — METAL 3 EDITION (v3.0.0) ==="
+    echo "=== DIAGNÓSTICO THINKPAD T14 GEN 2 — METAL 3 EDITION (v4.0.0) ==="
     echo "macOS: $(sw_vers -productVersion) ($(sw_vers -buildVersion)) | Modelo: $(sysctl -n hw.model)"
     echo ""
     echo "--- Gráficos y Metal 3 ---"

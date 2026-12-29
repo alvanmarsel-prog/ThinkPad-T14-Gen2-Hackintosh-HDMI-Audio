@@ -57,7 +57,7 @@ Este repositorio mantiene **dos ediciones separadas** dedicadas al ThinkPad T14 
 
 | Edición | Release | Gráficos | Cuándo usarla |
 |---|---|---|---|
-| **Metal 3 (`XeGfx`)** *(Recomendada)* | [`v3.0.0-metal3`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/tag/v3.0.0-metal3) *(código/parches en `main` actualizados a `v0.3.2-beta.2+`)* | Metal 3 nativo en Intel Iris Xe (`108/108`), VideoToolbox HW H.264/HEVC/VP9/AV1 (`95/95`), HDMI 2.0 + cursor HW Pipe B + Audio 48 kHz, DMC 2.12 y reposo S3 en `4 ms` | Uso diario moderno, aceleración completa de vídeo y apps Metal 3 |
+| **Metal 3 (`XeGfx`)** *(Recomendada)* | [`v4.0.0-metal3`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/tag/v4.0.0-metal3) | Metal 3 nativo en Intel Iris Xe (`108/108` en `25.2 s`), VideoToolbox HW H.264/HEVC/VP9/AV1 (`95/95`), HDMI 2.0 + cursor HW Pipe B + Audio 48 kHz, DMC 2.12, OpenUSB4 v0.12.0 y reposo S3 en `4 ms` | Uso diario moderno, aceleración completa de vídeo y apps Metal 3 |
 | **Clásica Metal 2 (`WhateverXe`)** | [`v1.0.0`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/tag/v1.0.0) | Metal 2 (`WhateverXe 0.9.0`) + QuickSync por hardware (H.264, HEVC 8/10-bit y VP9 8/10-bit HDR), Audio HDMI y reposo S3 | Alternativa clásica estable si prefieres la rama Metal 2 |
 
 - Guía detallada de Metal 3: [`docs/GUIA-METAL3.md`](docs/GUIA-METAL3.md)
@@ -70,9 +70,9 @@ Este repositorio mantiene **dos ediciones separadas** dedicadas al ThinkPad T14 
 
 Cada release trae **únicamente dos archivos todo-en-uno** (no hay que bajar drivers ni archivos extra aparte):
 
-### Edición Metal 3 (`v3.0.0-metal3`)
-- **Windows (creador de USB):** [`ThinkPad-T14-Gen2-Metal3-USB-Creator.exe`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v3.0.0-metal3/ThinkPad-T14-Gen2-Metal3-USB-Creator.exe)
-- **macOS (instalador post-instalación):** [`ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v3.0.0-metal3/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg)
+### Edición Metal 3 (`v4.0.0-metal3`)
+- **Windows (creador de USB):** [`ThinkPad-T14-Gen2-Metal3-USB-Creator.exe`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.0.0-metal3/ThinkPad-T14-Gen2-Metal3-USB-Creator.exe)
+- **macOS (instalador post-instalación):** [`ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.0.0-metal3/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg)
 
 ### Edición Clásica Metal 2 (`v1.0.0`)
 - **Windows (creador de USB):** [`ThinkPad-T14-Gen2-USB-Creator.exe`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v1.0.0/ThinkPad-T14-Gen2-USB-Creator.exe)
