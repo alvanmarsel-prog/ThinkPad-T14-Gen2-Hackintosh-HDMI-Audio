@@ -36,25 +36,13 @@ cp -R "${REPO_ROOT}/EFI-Metal3" "${RES_DIR}/EFI"
 cp -R "${REPO_ROOT}/shared/daemons/t14fan" "${RES_DIR}/post-install/"
 cp -R "${REPO_ROOT}/shared/daemons/t14kbl" "${RES_DIR}/post-install/"
 cp -R "${REPO_ROOT}/shared/daemons/launchagents" "${RES_DIR}/post-install/"
+cp "$REPO_ROOT/shared/tools/ocvalidate" "$RES_DIR/tools/"
 cp "${REPO_ROOT}/metal3/tools/make-anchor-kext.js" "${RES_DIR}/tools/"
 
-if [[ -n "$PAYLOAD_ARCHIVE" ]]; then
-    if [[ -f "$PAYLOAD_ARCHIVE" ]]; then
-        local_name="XeGfx-Metal3-Binaries.tar.gz"
-        [[ "$PAYLOAD_ARCHIVE" == *.tar.xz ]] && local_name="XeGfx-Metal3-Binaries.tar.xz"
-        echo "==> Integrando drivers Metal 3 dentro de la app (${local_name})..."
-        cp "$PAYLOAD_ARCHIVE" "${RES_DIR}/${local_name}"
-    elif [[ -d "$PAYLOAD_ARCHIVE" ]]; then
-        echo "==> Integrando carpeta de drivers Metal 3 dentro de la app..."
-        cp -R "$PAYLOAD_ARCHIVE" "${RES_DIR}/XeGfx-Metal3-Payload"
-    else
-        echo "[ERROR] No se encontró PAYLOAD_ARCHIVE en: $PAYLOAD_ARCHIVE" >&2
-        exit 1
-    fi
-else
-    echo "[ERROR] Falta el archivo de drivers Metal 3 (pasa la ruta como 3er argumento o METAL3_PAYLOAD_ARCHIVE)." >&2
-    exit 1
-fi
+[[ -f "$PAYLOAD_ARCHIVE" && "$PAYLOAD_ARCHIVE" == *.tar.gz ]] || exit 1
+cp "$SCRIPT_DIR/update-fb.sh" "$RES_DIR/"
+cp "$PAYLOAD_ARCHIVE" "$RES_DIR/XeGfx-Metal3-Binaries.tar.gz"
+(cd "$RES_DIR" && shasum -a 256 XeGfx-Metal3-Binaries.tar.gz > payload.sha256)
 
 echo "==> Firmando ad-hoc la app..."
 codesign --force --deep --sign - "$APP_DIR"
@@ -78,7 +66,7 @@ No necesitas descargar ningún archivo adicional.
 
 COMO USARLA:
 1. Arrastra "ThinkPad T14 Gen 2 Metal 3 Installer.app" a la carpeta Applications.
-2. Ábrela y pulsa el botón principal. Te pedirá tu contraseña de administrador
+2. Para una instalación nueva, conecta la USB Metal 3 con SMBIOS propio. Abre la app y revisa la acción indicada antes de pulsar el botón principal. Te pedirá tu contraseña de administrador
    de macOS para instalar los drivers y copiar el EFI al SSD.
 
 SI MACOS BLOQUEA LA APP AL ABRIRLA ("no se puede verificar el desarrollador"):

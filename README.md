@@ -26,7 +26,11 @@ Este repositorio mantiene **dos ediciones separadas** dedicadas al ThinkPad T14 
 
 Cada release trae **únicamente dos archivos todo-en-uno** (no hay que bajar drivers ni archivos extra aparte):
 
-### Edición Metal 3 (`v4.0.0-metal3`)
+### [Metal 3 4.1.0 · Versión de prueba](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/tag/v4.1.0-metal3)
+
+Incluye el [framebuffer con reserva dinámica para HuC](docs/HuC.md). Windows copia el DMG sin modificarlo. macOS distingue una actualización del framebuffer de una instalación nueva. Lee la [guía 4.1](docs/GUIA-METAL3.md) antes de preparar una USB. El formateo borra el disco completo.
+
+### Edición Metal 3 anterior (`v4.0.0-metal3`)
 - **Windows (creador de USB):** [`ThinkPad-T14-Gen2-Metal3-USB-Creator.exe`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.0.0-metal3/ThinkPad-T14-Gen2-Metal3-USB-Creator.exe)
 - **macOS (instalador post-instalación):** [`ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.0.0-metal3/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg)
 

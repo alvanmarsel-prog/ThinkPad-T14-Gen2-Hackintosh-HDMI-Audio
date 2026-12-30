@@ -87,7 +87,7 @@ function run(argv) {
       if (idx > 0) map[line.substring(0, idx)] = line.substring(idx + 1);
     });
     state.detect = map;
-    if (state.lblMeta) state.lblMeta.stringValue = $("macOS " + (map.OS_VER || "?") + "  •  " + (map.MODEL || "ThinkPad T14 Gen 2") + "  •  Metal 3 Edition v4.0.0");
+    if (state.lblMeta) state.lblMeta.stringValue = $("macOS " + (map.OS_VER || "?") + "  •  " + (map.MODEL || "ThinkPad T14 Gen 2") + "  •  Metal 3 Edition v4.1.0");
     if (state.lblTitle) state.lblTitle.stringValue = $(map.PHASE_TITLE || "Estado detectado");
     if (state.lblDesc) state.lblDesc.stringValue = $(map.PHASE_DESC || "");
     if (state.btnMain) state.btnMain.title = $(map.BUTTON_LABEL || "Ejecutar");
@@ -98,8 +98,8 @@ function run(argv) {
         ic("CHK_MESH")    + " Mesh Shaders (fix)   " +
         ic("CHK_HDMI")    + " Audio HDMI v1.1.0\n" +
         ic("CHK_ANCHOR")  + " AMFIAnchor local     " +
-        ic("CHK_PMSET")   + " S3 Sleep puro        " +
-        ic("CHK_SSD")     + " EFI Metal 3 en SSD\n" +
+        ic("CHK_PMSET")   + " Perfil T14           " +
+        ic("CHK_SSD")     + " SSD sincronizado por app\n" +
         ic("CHK_ANTIUPD") + " Bloqueo anti-Tahoe   " +
         ic("CHK_BT")      + " Bluetooth AX201      " +
         ic("CHK_DAEMONS") + " Daemons ThinkPad";
@@ -124,7 +124,8 @@ function run(argv) {
           var ph = state.detect.PHASE || "READY";
           appendLog("\n=== Ejecutando acción principal (" + ph + ") ===");
           var res = "";
-          if (ph === "PHASE1") res = runHelper("auto-phase1", true);
+          if (ph === "UPDATE_FB") res = runHelper("update-fb", true);
+          else if (ph === "PHASE1") res = runHelper("auto-phase1", true);
           else if (ph === "PHASE2") res = runHelper("auto-phase2", true);
           else res = runHelper("diagnostics", false);
           appendLog(res);
@@ -147,9 +148,10 @@ function run(argv) {
         types: ["void", ["id"]],
         implementation: function () {
           if (state.busy) return;
-          var dev = state.detect.INTERNAL_EFI || "disk0s1";
+          var dev = state.detect.INTERNAL_EFI;
+          if (!dev) { appendLog("No se identificó una única EFI interna."); return; }
           state.busy = true;
-          appendLog("\n=== Instalando EFI Metal 3 en SSD interno (/dev/" + dev + ") ===");
+          appendLog("\n=== Instalando SSD sincronizado por app interno (/dev/" + dev + ") ===");
           appendLog(runHelper("install-efi " + shQuote(dev) + " normal 1", true));
           refreshState();
           state.busy = false;
@@ -172,12 +174,12 @@ function run(argv) {
     $.NSBackingStoreBuffered,
     false
   );
-  win.title = $("ThinkPad T14 Gen 2 — Metal 3 Edition Installer (v4.0.0)");
+  win.title = $("ThinkPad T14 Gen 2 — Metal 3 Edition Installer (v4.1.0)");
   win.center;
   state.win = win;
 
   var cv = win.contentView;
-  cv.addSubview(makeLabel("ThinkPad T14 Gen 2 Intel — Metal 3 Edition (v4.0.0)", 24, 474, 650, 26, 18, true, false));
+  cv.addSubview(makeLabel("ThinkPad T14 Gen 2 Intel — Metal 3 Edition (v4.1.0)", 24, 474, 650, 26, 18, true, false));
   state.lblMeta = makeLabel("Detectando sistema...", 24, 452, 650, 18, 12, false, true);
   cv.addSubview(state.lblMeta);
 
@@ -194,7 +196,7 @@ function run(argv) {
   cv.addSubview(state.btnMain);
 
   cv.addSubview(makeButton("Reinstalar Stack Metal 3", 24, 210, 210, 28, ctrl, "onReinstallMetal3:", false));
-  cv.addSubview(makeButton("Instalar EFI Metal 3 en SSD", 244, 210, 216, 28, ctrl, "onSyncSsdEfi:", false));
+  cv.addSubview(makeButton("Instalar SSD sincronizado por app", 244, 210, 216, 28, ctrl, "onSyncSsdEfi:", false));
   cv.addSubview(makeButton("Diagnóstico Completo", 470, 210, 206, 28, ctrl, "onDiagnostics:", false));
 
   var scroll = $.NSScrollView.alloc.initWithFrame(makeRect(24, 20, 652, 180));
@@ -208,7 +210,7 @@ function run(argv) {
   state.txtLog = tv;
 
   refreshState();
-  appendLog("Listo. Paquete Metal 3 Edition v4.0.0 — conserva la edición Metal 2 intacta en su propio release v1.0.0.");
+  appendLog("Listo. Paquete Metal 3 Edition v4.1.0 — conserva la edición Metal 2 intacta en su propio release v1.0.0.");
 
   win.makeKeyAndOrderFront(null);
   app.activateIgnoringOtherApps(true);

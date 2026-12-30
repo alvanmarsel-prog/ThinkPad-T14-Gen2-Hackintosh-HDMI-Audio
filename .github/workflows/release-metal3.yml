@@ -1,4 +1,4 @@
-name: Build & Publish Metal 3 Installers (macOS .dmg + Windows .exe)
+name: Build & Check Metal 3 Installers (macOS .dmg + Windows .exe)
 
 on:
   push:
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-metal3-macos-app:
@@ -34,17 +34,16 @@ jobs:
             MNT="/tmp/m3-dmg-mnt"
             mkdir -p "$MNT"
             hdiutil attach /tmp/m3-payload/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg -mountpoint "$MNT" -nobrowse -readonly
-            cp "$MNT/ThinkPad T14 Gen 2 Metal 3 Installer.app/Contents/Resources/XeGfx-Metal3-Binaries.tar.gz" /tmp/m3-payload/XeGfx-Metal3-Binaries.tar.gz
             hdiutil detach "$MNT" -force
           fi
-          ls -lh /tmp/m3-payload/XeGfx-Metal3-Binaries.tar.gz
+          bash metal3/macos-app/prepare-payload.sh /tmp/m3-payload/XeGfx-Metal3-Binaries.tar.gz /tmp/m3-payload/updated.tar.gz
+          zsh metal3/tests/installer.zsh
 
       - name: Build self-contained ThinkPad T14 Gen 2 Metal 3 Installer.app and .dmg
         run: |
           chmod +x metal3/macos-app/build-metal3-app.sh metal3/macos-app/t14-m3-helper.sh metal2/macos-app/make-icon.py
-          metal3/macos-app/build-metal3-app.sh build-metal3-macos 1 /tmp/m3-payload/XeGfx-Metal3-Binaries.tar.gz
+          metal3/macos-app/build-metal3-app.sh build-metal3-macos 1 /tmp/m3-payload/updated.tar.gz
           codesign --verify --deep --strict "build-metal3-macos/ThinkPad T14 Gen 2 Metal 3 Installer.app"
-          (cd build-metal3-macos && zip -ry -0 "ThinkPad-T14-Gen2-Metal3-Installer.app.zip" "ThinkPad T14 Gen 2 Metal 3 Installer.app" >/dev/null)
           ls -lh build-metal3-macos/
 
       - name: Upload Metal 3 macOS app & DMG artifacts
@@ -53,7 +52,6 @@ jobs:
           name: metal3-macos-bundle
           path: |
             build-metal3-macos/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg
-            build-metal3-macos/ThinkPad-T14-Gen2-Metal3-Installer.app.zip
 
   build-metal3-windows-and-release:
     needs: build-metal3-macos-app
@@ -68,7 +66,10 @@ jobs:
           name: metal3-macos-bundle
           path: dist-macos
 
-      - name: Pack embedded payload.zip (EFI-Metal3 + full Metal 3 .app + tools)
+      - name: Test staging and rollback
+        run: python metal3/tests/windows-stage.py
+
+      - name: Pack embedded payload.zip (EFI-Metal3 + Metal 3 DMG + tools)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -82,10 +83,7 @@ jobs:
           Copy-Item -Force "shared/tools/ocvalidate.exe" (Join-Path $stage "tools/ocvalidate.exe")
 
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [System.IO.Compression.ZipFile]::ExtractToDirectory(
-            (Resolve-Path "dist-macos/ThinkPad-T14-Gen2-Metal3-Installer.app.zip").Path,
-            $stage
-          )
+          Copy-Item "dist-macos/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg" $stage
 
           $zipPath = Join-Path (Resolve-Path "metal3/windows-usb-creator").Path "payload.zip"
           if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
@@ -121,10 +119,7 @@ jobs:
             "EFI/OC/config-install.plist",
             "tools/macserial.exe",
             "tools/ocvalidate.exe",
-            "ThinkPad T14 Gen 2 Metal 3 Installer.app/Contents/MacOS/ThinkPadT14Metal3Installer",
-            "ThinkPad T14 Gen 2 Metal 3 Installer.app/Contents/Resources/t14-m3-gui.js",
-            "ThinkPad T14 Gen 2 Metal 3 Installer.app/Contents/Resources/t14-m3-helper.sh",
-            "ThinkPad T14 Gen 2 Metal 3 Installer.app/Contents/Resources/XeGfx-Metal3-Binaries.tar.gz"
+            "ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg"
           )) {
             if ($names -notcontains $req) {
               throw "Missing required embedded file: $req"
@@ -132,7 +127,7 @@ jobs:
           }
           $zip.Dispose()
           $stream.Dispose()
-          Write-Host "Verified full Metal 3 EFI + self-contained macOS .app inside ThinkPad-T14-Gen2-Metal3-USB-Creator.exe!"
+          Write-Host "Verified full Metal 3 EFI + self-contained macOS DMG inside ThinkPad-T14-Gen2-Metal3-USB-Creator.exe!"
 
           $hExe = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
           $hDmg = (Get-FileHash -Algorithm SHA256 $dmg).Hash.ToLower()
@@ -141,44 +136,11 @@ jobs:
             "$hDmg  ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg"
           ) | Out-File -Encoding ascii "SHA256SUMS.txt"
 
-      - name: Publish GitHub Release v4.0.0-metal3 (all-in-one, no extra files)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $exe = "metal3/windows-usb-creator/bin/Release/net48/ThinkPad-T14-Gen2-Metal3-USB-Creator.exe"
-          $dmg = "dist-macos/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg"
-          $tag = "v4.0.0-metal3"
-          $notes = @'
-          ## ThinkPad T14 Gen 2 Intel — Edición Metal 3 (`v4.0.0-metal3`)
-
-          Construida sobre **[`rodgod-rr/XeGfx-intel-drivers`](https://github.com/rodgod-rr/XeGfx-intel-drivers)** (`v0.3.2-beta.2+` @ `7007e77`) y **[`yuanshuai2017/OpenUSB4`](https://github.com/yuanshuai2017/OpenUSB4)** (`v0.12.0`). Instaladores todo-en-uno para **Lenovo ThinkPad T14 Gen 2 Intel** (Core i5-1145G7 / Iris Xe `8086:9A49`, macOS Sequoia 15.8.5, OpenCore 1.0.8). No hace falta descargar ningún archivo extra.
-
-          ### Descargas
-          - **`ThinkPad-T14-Gen2-Metal3-USB-Creator.exe`** *(Windows 10/11)*: formatea el USB, descarga macOS Sequoia desde Apple, genera un SMBIOS único e incluye `EFI-Metal3` (`OpenUSB4 v0.12.0-t14g2-v2`) junto con la app completa de macOS lista en el USB.
-          - **`ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg`** *(macOS)*: app nativa con todo el stack Metal 3 `v4.0.0` integrado adentro. Configura AMFIAnchor, instala todos los drivers gráficos/vídeo/audio HDMI, aplica el perfil de energía Display 12 (`0x3804f` + DMC 2.12), copia el EFI al SSD sin tocar Windows y deja listo el reposo S3.
-
-          ### Novedades certificadas en hardware real (`v4.0.0-metal3`)
-          - **Base upstream `XeGfx v0.3.2-beta.2+` (`7007e77`):** suite **Metal 3 + Frontier `108/108 PASS, 0 SKIP`** en **`25.2 s`** (2.0× más rápido; incluye `MTLSharedEventHandle` cross-process, Stage-Boundary Counter Sampling, Sparse Textures por defecto, Tier 2 Bindless 256, GPU ICB BDA, Object/Mesh Shaders LLVM 19+ y guarda anti-crash ANV SBE>16; listo para Metal 4 en macOS 26 Tahoe).
-          - **VideoToolbox + Vulkan Video `95/95 PASS`:** decodificación HW **H.264, HEVC 8/10-bit, VP9 8/10-bit y AV1 8/10-bit** + codificación HW H.264/HEVC en `ffmpeg` stock sin `DYLD_INSERT_LIBRARIES` (`debug.xeaccel_vt_hints=23`, fast-path `video-direct` zero-copy 2.54× más rápido en 4K H.264).
-          - **Fix crítico S3 GGTT (`0xFEF00000`):** despertar GPU en **`4 ms`** (`downs 1 ups 1 lost 0 wedged 0`, sin colisión con `uc_fw_ggtt_offset()` de GuC/HuC).
-          - **HDMI 2.0 Pipe B + Audio `48 kHz` + GMBUS anti-hang:** 2.º `IOFramebuffer` (`15 MiB`), cursor HW Pipe B, EDID dinámico, SCDC/DDC/CI y `XeGfxHdmiAudio`.
-          - **DMC 2.12 (`4460 words`) + Display 12 (`0x3804f`):** **`-42 %` consumo RAPL** en batería.
-          - **Thunderbolt 4 / USB4 (`OpenUSB4 v0.12.0-t14g2-v2`):** `10/10 PASS` pre y post-S3 en Dual NHI (`9A1B` + `9A1D`, TRP LTR `0x0400`, watchdog ICM).
-
-          > Documentación técnica completa y parches modulares para upstream: [`docs/UPSTREAM-CONTRIBUTIONS.md`](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/blob/main/docs/UPSTREAM-CONTRIBUTIONS.md).  
-          > La edición clásica **Metal 2 (`WhateverXe`)** sigue intacta en `v1.0.0`, y la anterior `v3.0.0-metal3` se mantiene en historial.
-          '@
-
-          gh release view $tag 2>$null | Out-Null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $exe $dmg "SHA256SUMS.txt" --clobber
-            gh release delete-asset $tag "XeGfx-Metal3-Binaries-v4.0.0.tar.gz" --yes 2>$null
-            gh release delete-asset $tag "SHA256SUMS-metal3.txt" --yes 2>$null
-            gh release edit $tag --title "ThinkPad T14 Gen 2 — Edición Metal 3 (v4.0.0-metal3)" --notes $notes --latest
-          } else {
-            gh release create $tag $exe $dmg "SHA256SUMS.txt" `
-              --title "ThinkPad T14 Gen 2 — Edición Metal 3 (v4.0.0-metal3)" `
-              --notes $notes --latest
-          }
+      - name: Upload tested bundle for manual release
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal3-4.1.0
+          path: |
+            metal3/windows-usb-creator/bin/Release/net48/ThinkPad-T14-Gen2-Metal3-USB-Creator.exe
+            dist-macos/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg
+            SHA256SUMS.txt

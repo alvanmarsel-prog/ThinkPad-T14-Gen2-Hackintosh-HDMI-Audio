@@ -4,7 +4,7 @@
 #  Intel Xe Metal 3 + Cursor HW HDMI Pipe B + Audio HDMI + S3 + AMFIAnchor
 # ==============================================================================
 set -euo pipefail
-export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 
 RES_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_PARENT="$(cd "${RES_DIR}/../../.." 2>/dev/null && pwd || echo "$RES_DIR")"
@@ -44,58 +44,37 @@ read_plist_str() {
     /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null || true
 }
 
-read_plist_rom_hex() {
-    python3 - "$1" <<'PY' 2>/dev/null || true
-import plistlib, sys
-with open(sys.argv[1], "rb") as f:
-    p = plistlib.load(f)
-rom = p.get("PlatformInfo", {}).get("Generic", {}).get("ROM", b"")
-if isinstance(rom, (bytes, bytearray)) and len(rom) == 6:
-    print(rom.hex().upper())
-PY
-}
-
 extract_smbios_from_plist() {
     local pl="$1"
     SAVED_SERIAL="$(read_plist_str "$pl" "PlatformInfo:Generic:SystemSerialNumber")"
     SAVED_MLB="$(read_plist_str "$pl" "PlatformInfo:Generic:MLB")"
     SAVED_UUID="$(read_plist_str "$pl" "PlatformInfo:Generic:SystemUUID")"
-    SAVED_ROM_HEX="$(read_plist_rom_hex "$pl")"
-    if is_placeholder_serial "$SAVED_SERIAL" || [[ "${#SAVED_MLB}" -lt 15 || "${#SAVED_UUID}" -lt 32 ]]; then
+    SAVED_ROM="$(plutil -extract PlatformInfo.Generic.ROM raw "$pl")"
+    if is_placeholder_serial "$SAVED_SERIAL" || [[ "${#SAVED_MLB}" -lt 15 || "${#SAVED_UUID}" -lt 32 || "${#SAVED_ROM}" != 8 ]]; then
         return 1
     fi
     return 0
 }
 
 apply_smbios_to_plist() {
-    local pl="$1" ser="$2" mlb="$3" uuid="$4" rom_hex="${5:-}"
-    /usr/libexec/PlistBuddy -c "Set :PlatformInfo:Generic:SystemSerialNumber ${ser}" "$pl" 2>/dev/null || true
-    /usr/libexec/PlistBuddy -c "Set :PlatformInfo:Generic:MLB ${mlb}" "$pl" 2>/dev/null || true
-    /usr/libexec/PlistBuddy -c "Set :PlatformInfo:Generic:SystemUUID ${uuid}" "$pl" 2>/dev/null || true
-    if [[ "${#rom_hex}" == "12" ]]; then
-        python3 - "$pl" "$rom_hex" <<'PY' 2>/dev/null || true
-import plistlib, sys
-with open(sys.argv[1], "rb") as f:
-    p = plistlib.load(f)
-p["PlatformInfo"]["Generic"]["ROM"] = bytes.fromhex(sys.argv[2])
-with open(sys.argv[1], "wb") as f:
-    plistlib.dump(p, f)
-PY
-    fi
+    local pl="$1"
+    plutil -replace PlatformInfo.Generic.SystemSerialNumber -string "$2" "$pl"
+    plutil -replace PlatformInfo.Generic.MLB -string "$3" "$pl"
+    plutil -replace PlatformInfo.Generic.SystemUUID -string "$4" "$pl"
+    plutil -replace PlatformInfo.Generic.ROM -data "$5" "$pl"
 }
 
 enable_anchor_in_plist() {
-    local pl="$1"
-    python3 - "$pl" <<'PY' 2>/dev/null || true
-import plistlib, sys
-with open(sys.argv[1], "rb") as f:
-    p = plistlib.load(f)
-for k in p.get("Kernel", {}).get("Add", []):
-    if k.get("BundlePath") == "XeGfxSetupAnchor.kext":
-        k["Enabled"] = True
-with open(sys.argv[1], "wb") as f:
-    plistlib.dump(p, f)
-PY
+    local i=0 bundle
+    while bundle="$(plutil -extract "Kernel.Add.$i.BundlePath" raw "$1" 2>/dev/null)"; do
+        if [[ "$bundle" == XeGfxSetupAnchor.kext ]]; then
+            plutil -replace "Kernel.Add.$i.Enabled" -bool YES "$1"
+            return
+        fi
+        i=$((i+1))
+    done
+    log_err "Falta la entrada de XeGfxSetupAnchor."
+    return 1
 }
 
 MOUNT_PATH=""
@@ -129,72 +108,39 @@ unmount_if_needed() {
 }
 
 find_internal_efi_dev() {
-    diskutil list internal 2>/dev/null | awk '/EFI/{print $NF; exit}' || true
+    diskutil list internal 2>/dev/null | awk '$2=="EFI" {d=$NF; n++} END {if(n==1) print d}' || true
 }
 
 find_first_usb_dev() {
-    local d
+    local d candidate=""
     for d in $(diskutil list external 2>/dev/null | awk '/EFI|MACINSTALL|Windows_FAT_32/{print $NF}'); do
         if mount_target_dev "$d" 2>/dev/null; then
-            if [[ -d "${MOUNT_PATH}/EFI/OC" ]]; then
+            if [[ -f "$MOUNT_PATH/EFI/OC/config.plist" && -f "$MOUNT_PATH/EFI/OC/Kexts/XeGfxHdmiAudio.kext/Contents/Info.plist" ]]; then
                 unmount_if_needed "$d"
-                echo "$d"
-                return 0
+                [[ -z "$candidate" ]] || return 2
+                candidate="$d"
+                continue
             fi
             unmount_if_needed "$d"
         fi
     done
-    return 1
+    [[ -n "$candidate" ]] || return 1
+    echo "$candidate"
 }
 
-find_payload_dir() {
-    local cand
-    for cand in \
-        "${APP_PARENT}/XeGfx-Metal3-Payload" \
-        "${RES_DIR}/XeGfx-Metal3-Payload" \
-        /Volumes/*/XeGfx-Metal3-Payload \
-        "${STATE_DIR}/XeGfx-Metal3-Payload"; do
-        if [[ -d "$cand/kexts/XeGfxIntelFB.kext" && -d "$cand/NVMTLDriverXe.bundle" && -f "$cand/nvmtl-xe/libnvmtl_translate.dylib" ]]; then
-            echo "$cand"
-            return 0
-        fi
-    done
-    return 1
-}
-
+FB_UUID=F051A73B-DA29-334F-8198-C8FFD826AE3C
+OLD_FB=C9638B0A-81A0-3F35-89D6-B39AB2630287
 ensure_payload() {
-    local p
-    if p="$(find_payload_dir)"; then
-        log_ok "Drivers Metal 3 listos en: $p"
-        PAYLOAD_DIR="$p"
-        return 0
-    fi
-    # Buscar archivo integrado dentro de la propia .app (100% todo-en-uno offline)
-    local arc=""
-    for arc in \
-        "${RES_DIR}/XeGfx-Metal3-Binaries.tar.xz" \
-        "${RES_DIR}/XeGfx-Metal3-Binaries.tar.gz" \
-        "${APP_PARENT}/XeGfx-Metal3-Binaries.tar.xz" \
-        "${APP_PARENT}/XeGfx-Metal3-Binaries.tar.gz" \
-        /Volumes/*/XeGfx-Metal3-Binaries.tar.xz \
-        /Volumes/*/XeGfx-Metal3-Binaries.tar.gz; do
-        [[ -f "$arc" ]] && break
-        arc=""
-    done
-    if [[ -z "$arc" ]]; then
-        log_err "No se encontró el paquete de drivers integrado dentro de la app. Descarga de nuevo ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg desde Releases."
-        return 1
-    fi
+    local arc="$RES_DIR/XeGfx-Metal3-Binaries.tar.gz"
+    (cd "$RES_DIR" && shasum -a 256 -c payload.sha256) || return 1
     mkdir -p "$STATE_DIR"
-    log_info "Extrayendo drivers Metal 3 integrados (esto tarda unos segundos)..."
-    rm -rf "${STATE_DIR}/XeGfx-Metal3-Payload"
-    case "$arc" in
-        *.tar.xz) tar -xJf "$arc" -C "$STATE_DIR" ;;
-        *)        tar -xzf "$arc" -C "$STATE_DIR" ;;
-    esac
-    p="$(find_payload_dir)" || { log_err "El paquete extraído en ${STATE_DIR} está incompleto."; return 1; }
-    PAYLOAD_DIR="$p"
-    log_ok "Drivers Metal 3 listos en: $PAYLOAD_DIR"
+    local stage
+    stage="$(mktemp -d "$STATE_DIR/drivers.XXXXXX")"
+    [[ -d "$stage" ]] || return 1
+    tar -xzf "$arc" -C "$stage"
+    PAYLOAD_DIR="$stage/XeGfx-Metal3-Payload"
+    (cd "$PAYLOAD_DIR" && shasum -a 256 -c SHA256SUMS.txt) || return 1
+    [[ -x "$PAYLOAD_DIR/tools/rcodesign" ]] || return 1
 }
 
 setup_amfi_anchor_ca() {
@@ -294,10 +240,11 @@ cmd_install_metal3_stack() {
     local kc="/Library/KernelCollections/AuxiliaryKernelExtensions.kc"
     local kb="/System/Library/KernelCollections/BootKernelExtensions.kc"
     local ks="/System/Library/KernelCollections/SystemKernelExtensions.kc"
-    local ker="/Library/Kernels/kernel"
+    local ker="/System/Library/Kernels/kernel"
     local sign_sh="${SIGN_DIR}/sign.sh"
 
-    mkdir -p "$bk" "$gpub/nvmtl-xe"
+    mkdir -p "$BACKUP_ROOT" "$gpub"
+    mkdir -m 700 "$bk"
     log_info "Respaldando stack gráfico y AuxKC actuales en ${bk}..."
     [[ -f "$kc" ]] && cp -p "$kc" "$bk/AuxiliaryKernelExtensions.kc"
     for k in XeGfx XeGfxAccel XeGfxAGDC XeGfxIntelFB; do
@@ -307,9 +254,9 @@ cmd_install_metal3_stack() {
     [[ -d "${gpub}/nvmtl-xe" ]] && ditto "${gpub}/nvmtl-xe" "${bk}/nvmtl-xe"
 
     log_info "Instalando y firmando kexts XeGfx Metal 3 (incl. XeGfxIntelFB S3 + Cursor HW Pipe B)..."
-    local tmp_stage
+    local tmp_stage committed=0
     tmp_stage="$(mktemp -d /private/tmp/xem3-stage.XXXXXX)"
-    trap 'rm -rf "$tmp_stage"' RETURN
+    {
 
     for k in XeGfx XeGfxAccel XeGfxAGDC XeGfxIntelFB; do
         local src_k="${PAYLOAD_DIR}/kexts/${k}.kext"
@@ -335,6 +282,7 @@ cmd_install_metal3_stack() {
     ditto "${tmp_stage}/NVMTLDriverXe.bundle" "${gpub}/NVMTLDriverXe.bundle"
 
     local f
+    mkdir -p "$gpub/nvmtl-xe"
     for f in "${PAYLOAD_DIR}"/nvmtl-xe/*; do
         local bn="$(basename "$f")"
         cp -p "$f" "${tmp_stage}/${bn}"
@@ -373,9 +321,24 @@ cmd_install_metal3_stack() {
         [[ -f "$bk/AuxiliaryKernelExtensions.kc" ]] && cp -p "$bk/AuxiliaryKernelExtensions.kc" "$kc"
         return 1
     fi
+    local inventory
+    inventory="$(kmutil inspect -a x86_64 -A "${kc}.m3-new" --show-kext-uuids)"
+    [[ "$inventory" == *"$FB_UUID"* ]] || { log_err "AuxKC sin el nuevo framebuffer."; return 1; }
     mv -f "${kc}.m3-new" "$kc"
+    committed=1
     sync
     log_ok "Stack Metal 3 completo instalado, firmado con AMFIAnchor y AuxKC actualizada."
+    } always {
+        if (( ! committed )); then
+            log_warn "Restaurando componentes gráficos desde $bk"
+            local component
+            for component in "$ext"/{XeGfx,XeGfxAGDC,XeGfxIntelFB,XeGfxAccel}.kext "$gpub/NVMTLDriverXe.bundle" "$gpub/nvmtl-xe"; do
+                [[ ! -e "$component" ]] || mv "$component" "$bk/failed-${component:t}"
+                [[ ! -d "$bk/${component:t}" ]] || ditto "$bk/${component:t}" "$component"
+            done
+        fi
+        rm -rf "$tmp_stage"
+    }
 }
 
 cmd_install_efi() {
@@ -383,16 +346,24 @@ cmd_install_efi() {
     local dev="$1" profile="${2:-normal}" preserve_smbios="${3:-1}"
     [[ -n "$dev" ]] || { log_err "Falta dispositivo destino (ej. disk0s1)"; return 1; }
     mount_target_dev "$dev" || { log_err "No se pudo montar /dev/${dev}"; return 1; }
-    trap 'unmount_if_needed "$dev"' RETURN
+    {
 
     local saved_ok=0
     if [[ "$preserve_smbios" == "1" && -f "${MOUNT_PATH}/EFI/OC/config.plist" ]]; then
         if extract_smbios_from_plist "${MOUNT_PATH}/EFI/OC/config.plist"; then
             saved_ok=1
-            log_info "SMBIOS preservado de /dev/${dev}: ${SAVED_SERIAL}"
+            log_info "SMBIOS preservado de /dev/${dev}"
         fi
     fi
 
+    if [[ -f "$STATE_DIR/usb-config.plist" && "$dev" == "$(find_internal_efi_dev)" && "$saved_ok" == 0 ]]; then
+        extract_smbios_from_plist "$STATE_DIR/usb-config.plist" || return 1
+        saved_ok=1
+    fi
+    if [[ "$preserve_smbios" == 1 && "$saved_ok" == 0 ]]; then
+        log_err "No se encontró un SMBIOS válido. Revisa la memoria de instalación."
+        return 1
+    fi
     # Respaldar OC previo FUERA de la partición EFI de 200 MB
     if [[ -d "${MOUNT_PATH}/EFI/OC" ]]; then
         local eb="${STATE_DIR}/EFI-Backups/OC-$(date +%Y%m%d-%H%M%S)"
@@ -401,38 +372,64 @@ cmd_install_efi() {
         log_ok "Respaldo del EFI previo guardado fuera del ESP en: ${eb}"
     fi
 
-    mkdir -p "${MOUNT_PATH}/EFI/BOOT"
-    cp -f "${EFI_SRC}/BOOT/BOOTx64.efi" "${MOUNT_PATH}/EFI/BOOT/BOOTx64.efi"
-    rm -rf "${MOUNT_PATH}/EFI/OC"
-    ditto "${EFI_SRC}/OC" "${MOUNT_PATH}/EFI/OC"
+    if [[ -d "$MOUNT_PATH/EFI/BOOT" ]]; then
+        ditto "$MOUNT_PATH/EFI/BOOT" "$STATE_DIR/EFI-Backups/BOOT-$(date +%Y%m%d-%H%M%S)"
+    fi
+    mkdir -p "$STATE_DIR"
+    local stage
+    stage="$(mktemp -d "$STATE_DIR/efi.XXXXXX")"
+    ditto "$EFI_SRC" "$stage/EFI"
 
     # Inyectar XeGfxSetupAnchor.kext generado para esta máquina (si existe)
     local anchor_src="${STATE_DIR}/XeGfxSetupAnchor.kext"
     if [[ -d "$anchor_src" ]]; then
-        rm -rf "${MOUNT_PATH}/EFI/OC/Kexts/XeGfxSetupAnchor.kext"
-        ditto "$anchor_src" "${MOUNT_PATH}/EFI/OC/Kexts/XeGfxSetupAnchor.kext"
-        enable_anchor_in_plist "${MOUNT_PATH}/EFI/OC/config.plist"
-        enable_anchor_in_plist "${MOUNT_PATH}/EFI/OC/config-max-battery.plist"
+        rm -rf "${stage}/EFI/OC/Kexts/XeGfxSetupAnchor.kext"
+        ditto "$anchor_src" "${stage}/EFI/OC/Kexts/XeGfxSetupAnchor.kext"
+        enable_anchor_in_plist "${stage}/EFI/OC/config.plist"
+        enable_anchor_in_plist "${stage}/EFI/OC/config-max-battery.plist"
         log_ok "XeGfxSetupAnchor.kext integrado y habilitado en EFI Metal 3."
     fi
 
     case "$profile" in
-        vesa)    cp -f "${MOUNT_PATH}/EFI/OC/config-safe-vesa.plist" "${MOUNT_PATH}/EFI/OC/config.plist" ;;
-        battery) cp -f "${MOUNT_PATH}/EFI/OC/config-max-battery.plist" "${MOUNT_PATH}/EFI/OC/config.plist" ;;
+        vesa)    cp -f "${stage}/EFI/OC/config-safe-vesa.plist" "${stage}/EFI/OC/config.plist" ;;
+        battery) cp -f "${stage}/EFI/OC/config-max-battery.plist" "${stage}/EFI/OC/config.plist" ;;
         normal|*) : ;;
     esac
 
     if [[ "$saved_ok" == "1" ]]; then
-        for pl in "${MOUNT_PATH}"/EFI/OC/config*.plist; do
-            apply_smbios_to_plist "$pl" "$SAVED_SERIAL" "$SAVED_MLB" "$SAVED_UUID" "$SAVED_ROM_HEX"
+        for pl in "${stage}"/EFI/OC/config*.plist; do
+            apply_smbios_to_plist "$pl" "$SAVED_SERIAL" "$SAVED_MLB" "$SAVED_UUID" "$SAVED_ROM"
         done
         log_ok "SMBIOS restaurado en todos los config*.plist de /dev/${dev}"
     fi
 
+    for pl in "$stage"/EFI/OC/config*.plist; do
+        plutil -lint "$pl"
+        "$TOOLS_SRC/ocvalidate" "$pl"
+    done
+    local dest="$MOUNT_PATH/EFI"
+    mkdir -p "$dest/BOOT"
+    [[ ! -e "$dest/OC.new" && ! -e "$dest/OC.old" ]] || { log_err "Hay una instalación anterior pendiente."; return 1; }
+    ditto --norsrc --noextattr "$stage/EFI/OC" "$dest/OC.new"
+    diff -qr "$stage/EFI/OC" "$dest/OC.new" || return 1
+    [[ ! -d "$dest/OC" ]] || mv "$dest/OC" "$dest/OC.old"
+    if ! mv "$dest/OC.new" "$dest/OC" || ! cp "$stage/EFI/BOOT/BOOTx64.efi" "$dest/BOOT/BOOTx64.new" || ! mv -f "$dest/BOOT/BOOTx64.new" "$dest/BOOT/BOOTx64.efi"; then
+        [[ ! -d "$dest/OC" ]] || mv "$dest/OC" "$dest/OC.new"
+        [[ ! -d "$dest/OC.old" ]] || mv "$dest/OC.old" "$dest/OC"
+        return 1
+    fi
+    rm -rf "$dest/OC.old" "$stage"
     mkdir -p "$STATE_DIR"
-    shasum -a 256 "${MOUNT_PATH}/EFI/OC/Kexts/XeGfxHdmiAudio.kext/Contents/MacOS/XeGfxHdmiAudio" | awk '{print $1}' > "${STATE_DIR}/ssd-metal3-efi-sha256" 2>/dev/null || true
+    if [[ "$dev" == "$(find_internal_efi_dev)" ]]; then
+        echo "$dev" > "$STATE_DIR/ssd-metal3-device"
+    else
+        install -m 600 "$MOUNT_PATH/EFI/OC/config.plist" "$STATE_DIR/usb-config.plist"
+    fi
     sync
     log_ok "EFI Metal 3 (perfil=${profile}) instalado en /dev/${dev} sin tocar EFI/Microsoft."
+    } always {
+        unmount_if_needed "$dev"
+    }
 }
 
 cmd_apply_postinstall() {
@@ -443,10 +440,10 @@ cmd_apply_postinstall() {
     chome="$(console_home)"
 
     if [[ ",$tasks_csv," == *",pmset,"* ]]; then
-        log_info "Configurando suspensión S3 pura + perfil energía Display 12 DMC 2.12 (0x3804f)..."
-        pmset -a hibernatemode 0 standby 0 autopoweroff 0 powernap 0 tcpkeepalive 0 proximitywake 0 ttyskeepawake 0 2>/dev/null || true
-        pmset -b lowpowermode 1 2>/dev/null || true
-        pmset -c lowpowermode 0 2>/dev/null || true
+        log_info "Configurando reposo con hibernación segura + perfil energía Display 12 DMC 2.12 (0x3804f)..."
+        pmset -a hibernatemode 3 standby 1 powernap 0
+        pmset -b lowpowermode 1
+        pmset -c lowpowermode 0
         mkdir -p /Library/LaunchDaemons
         cat > /Library/LaunchDaemons/org.xegfx.power-profile.plist <<'EOP'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -473,7 +470,7 @@ EOP
         chmod 644 /Library/LaunchDaemons/org.xegfx.power-profile.plist
         chown root:wheel /Library/LaunchDaemons/org.xegfx.power-profile.plist
         launchctl bootstrap system /Library/LaunchDaemons/org.xegfx.power-profile.plist 2>/dev/null || true
-        log_ok "S3 Sleep puro y perfil Display 12 (0x3804f + DMC 2.12) configurados."
+        log_ok "Perfil T14 y perfil Display 12 (0x3804f + DMC 2.12) configurados."
     fi
 
     if [[ ",$tasks_csv," == *",antiupdate,"* ]]; then
@@ -532,7 +529,8 @@ cmd_auto_detect() {
     chome="$(console_home)"
 
     local chk_metal3=0 chk_mesh=0 chk_hdmi=0 chk_anchor=0 chk_pmset=0 chk_antiupd=0 chk_bt=0 chk_caps=0 chk_daemons=0 chk_ssd=0
-    if echo "$sp_disp" | grep -q "Metal 3" && kextstat 2>/dev/null | grep -q "XeGfxIntelFB"; then
+    local fb_line="$(kmutil showloaded 2>/dev/null | grep 'org.watchthelight.XeGfxIntelFB ' || true)"
+    if [[ "$sp_disp" == *"Metal 3"* && -n "$fb_line" ]]; then
         chk_metal3=1
     fi
     if [[ -f /Library/GPUBundles/nvmtl-xe/libnvmtl_translate.dylib ]]; then
@@ -550,7 +548,11 @@ cmd_auto_detect() {
         chk_hdmi=1
     fi
     [[ -x "${SIGN_DIR}/sign.sh" ]] && chk_anchor=1
-    echo "$pm_out" | grep -qE "hibernatemode[[:space:]]+0" && echo "$pm_out" | grep -qE "standby[[:space:]]+0" && chk_pmset=1
+    if [[ -f /Library/LaunchDaemons/org.xegfx.power-profile.plist ]] &&
+       echo "$pm_out" | grep -qE '^[[:space:]]*hibernatemode[[:space:]]+3$' &&
+       echo "$pm_out" | grep -qE '^[[:space:]]*standby[[:space:]]+1$'; then
+        chk_pmset=1
+    fi
     local au1 au2
     au1="$(defaults read /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload 2>/dev/null || echo 1)"
     au2="$(defaults read /Library/Preferences/com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates 2>/dev/null || echo 1)"
@@ -559,44 +561,62 @@ cmd_auto_detect() {
     [[ -f "${chome}/Library/LaunchAgents/local.capslock-nodelay.plist" ]] && chk_caps=1
     [[ -x /usr/local/bin/t14fan && -x /usr/local/bin/t14kbl ]] && chk_daemons=1
 
-    local int_efi usb_dev
+    local int_efi usb_dev ssd_pending=0
     int_efi="$(find_internal_efi_dev || true)"
     usb_dev="$(find_first_usb_dev || true)"
-    if (( chk_metal3 == 1 && chk_hdmi == 1 )) && [[ -z "$usb_dev" ]]; then
+    if [[ ! -f "$STATE_DIR/usb-config.plist" ]]; then
+        chk_ssd=0
+    elif [[ -s "$STATE_DIR/ssd-metal3-device" && "$(<"$STATE_DIR/ssd-metal3-device")" == "$int_efi" ]]; then
         chk_ssd=1
-    elif [[ -f "${STATE_DIR}/ssd-metal3-efi-sha256" ]]; then
-        chk_ssd=1
+    else
+        ssd_pending=1
     fi
 
     local phase="READY"
-    local phase_title="TODO INSTALADO — METAL 3 + HDMI + AUDIO + S3 AL DÍA"
-    local phase_desc="Tu ThinkPad T14 Gen 2 tiene XeGfx Metal 3 (Object+Mesh Shaders), Cursor HW Pipe B, Audio HDMI v1.1.0 y S3 activos."
+    local phase_title="METAL 3 · SIN AJUSTES AUTOMÁTICOS PENDIENTES"
+    local phase_desc="Ejecuta el diagnóstico y comprueba el vídeo después del reposo. Prueba HDMI con un monitor conectado."
     local button_label="✓ Todo al día — Ejecutar Diagnóstico Metal 3"
     local pending=()
 
-    if (( chk_metal3 == 0 )); then
+    if [[ "$fb_line" == *"$OLD_FB"* ]]; then
+        phase="UPDATE_FB"
+        phase_title="Actualización disponible · HuC y reposo"
+        phase_desc="Respalda el framebuffer y la colección auxiliar. Actualiza solo XeGfxIntelFB. Conserva la EFI y los ajustes del equipo. Reinicia después."
+        button_label="Actualizar framebuffer HDMI"
+    elif [[ -n "$fb_line" && "$fb_line" != *"$FB_UUID"* ]]; then
+        phase="UNKNOWN"
+        phase_title="Controlador diferente · revisar diagnóstico"
+        phase_desc="Se conserva tu versión. La actualización automática solo admite la versión anterior conocida."
+        button_label="Ejecutar diagnóstico"
+    elif [[ -n "$fb_line" && "$chk_metal3" == 0 ]]; then
+        phase="UNKNOWN"
+        phase_title="Framebuffer cargado · verifica la aceleración"
+        phase_desc="Metal 3 no se pudo confirmar. Se conservan tus controladores."
+        button_label="Ejecutar diagnóstico"
+    elif (( chk_metal3 == 0 )); then
         phase="PHASE1"
         phase_title="FASE 1 DETECTADA — Instalar Stack XeGfx Metal 3 + AMFIAnchor"
         phase_desc="macOS está sin aceleración Metal 3. Un clic generará AMFIAnchor local, instalará NVMTLDriverXe + libnvmtl_translate (Mesh fix) + XeGfxIntelFB (Cursor HW HDMI + S3), reconstruirá AuxKC y activará el EFI Metal 3."
         button_label="▶ Iniciar Fase 1 Automática (Instalar Metal 3 + EFI)"
         pending+=("AMFIAnchor local" "Stack XeGfx Metal 3 + AuxKC" "Activar EFI Metal 3")
     else
-        (( chk_pmset == 0 )) && pending+=("S3 Sleep puro")
+        (( chk_pmset == 0 )) && pending+=("Perfil T14")
         (( chk_antiupd == 0 )) && pending+=("Bloqueo anti-Tahoe")
         (( chk_bt == 0 )) && pending+=("Claves NVRAM Bluetooth")
         (( chk_caps == 0 )) && pending+=("Bloq Mayús sin retraso")
         (( chk_daemons == 0 )) && pending+=("Daemons t14fan/t14kbl")
-        (( chk_ssd == 0 )) && [[ -n "$int_efi" ]] && pending+=("EFI Metal 3 en SSD (/dev/${int_efi})")
+        (( ssd_pending == 1 )) && [[ -n "$int_efi" ]] && pending+=("EFI Metal 3 en SSD (/dev/${int_efi})")
         if (( ${#pending[@]} > 0 )); then
             phase="PHASE2"
             phase_title="FASE 2 DETECTADA — Faltan ${#pending[@]} ajustes finales"
-            phase_desc="Metal 3 ya está activo. Un clic aplicará S3, ajustes ThinkPad y sincronizará el EFI Metal 3 en tu SSD interno sin tocar Windows."
+            phase_desc="Se aplicarán estos ajustes: ${(j:, :)pending}."
             button_label="▶ Iniciar Fase 2 Automática (${#pending[@]} pendientes)"
         fi
     fi
 
     echo "OS_VER=${os_ver} (${os_build})"
     echo "MODEL=${model}"
+    echo "FB_UUID=$(echo "$fb_line" | awk '{print $8}')"
     echo "PHASE=${phase}"
     echo "PHASE_TITLE=${phase_title}"
     echo "PHASE_DESC=${phase_desc}"
@@ -610,6 +630,7 @@ cmd_auto_detect() {
     echo "CHK_BT=${chk_bt}"
     echo "CHK_CAPS=${chk_caps}"
     echo "CHK_DAEMONS=${chk_daemons}"
+    echo "SSD_PENDING=$ssd_pending"
     echo "CHK_SSD=${chk_ssd}"
     echo "INTERNAL_EFI=${int_efi}"
     echo "USB_DEV=${usb_dev}"
@@ -617,14 +638,20 @@ cmd_auto_detect() {
 
 cmd_auto_phase1() {
     log_info "=== INICIANDO FASE 1 AUTOMÁTICA (METAL 3) ==="
-    cmd_install_metal3_stack
     local target=""
-    target="$(find_first_usb_dev || true)"
-    [[ -z "$target" ]] && target="$(find_internal_efi_dev || true)"
+    target="$(find_first_usb_dev)" || { log_err "Conecta una sola USB de instalación Metal 3. La fase inicial no escribe en el disco interno."; return 1; }
+    mount_target_dev "$target" || return 1
+    if ! extract_smbios_from_plist "$MOUNT_PATH/EFI/OC/config.plist"; then
+        unmount_if_needed "$target"
+        log_err "La USB necesita un SMBIOS válido."
+        return 1
+    fi
+    unmount_if_needed "$target"
     if [[ -n "$target" ]]; then
+        cmd_install_metal3_stack
         cmd_install_efi "$target" "normal" "1"
     else
-        log_warn "No se detectó disco EFI automáticamente; usa el Modo Manual para instalar el EFI Metal 3."
+        return 1
     fi
     log_ok "=== FASE 1 METAL 3 COMPLETADA — REINICIA AHORA PARA ENTRAR CON METAL 3 ==="
 }
@@ -640,7 +667,7 @@ cmd_auto_phase2() {
             CHK_BT) chk_bt="$v" ;;
             CHK_CAPS) chk_caps="$v" ;;
             CHK_DAEMONS) chk_daemons="$v" ;;
-            CHK_SSD) chk_ssd="$v" ;;
+            SSD_PENDING) chk_ssd="$((1-v))" ;;
             INTERNAL_EFI) int_efi="$v" ;;
         esac
     done <<< "$det"
@@ -682,6 +709,8 @@ cmd_diagnostics() {
 
 case "${1:-}" in
     auto-detect)         cmd_auto_detect ;;
+    update-fb)           ensure_payload
+                         /bin/bash "$RES_DIR/update-fb.sh" "$PAYLOAD_DIR/kexts" ;;
     auto-phase1)         cmd_auto_phase1 ;;
     auto-phase2)         cmd_auto_phase2 ;;
     install-metal3)      cmd_install_metal3_stack ;;

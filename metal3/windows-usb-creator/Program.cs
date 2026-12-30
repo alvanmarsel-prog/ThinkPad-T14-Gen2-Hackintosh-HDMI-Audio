@@ -19,6 +19,7 @@ namespace ThinkPadT14Metal3UsbCreator
 {
     internal sealed class UsbDiskInfo
     {
+        public string DeviceId { get; set; }
         public int Index { get; set; }
         public string Model { get; set; }
         public long SizeBytes { get; set; }
@@ -58,7 +59,7 @@ namespace ThinkPadT14Metal3UsbCreator
 
         public MainForm()
         {
-            Text = "ThinkPad T14 Gen 2 Intel — Creador USB Metal 3 Edition (v4.0.0)";
+            Text = "ThinkPad T14 Gen 2 Intel — Creador USB Metal 3 Edition (v4.1.0)";
             Size = new Size(700, 610);
             MinimumSize = new Size(700, 610);
             MaximumSize = new Size(700, 610);
@@ -154,7 +155,7 @@ namespace ThinkPadT14Metal3UsbCreator
                 Text = "Formatear USB en GPT + FAT32 (borra todo el USB; usa 16 GB FAT32 en USBs > 28 GB)",
                 Location = new Point(16, 26),
                 Size = new Size(620, 22),
-                Checked = true,
+                Checked = false,
                 Font = new Font("Segoe UI", 9.2f, FontStyle.Regular)
             };
             _chkDownloadRecovery = new CheckBox
@@ -175,7 +176,7 @@ namespace ThinkPadT14Metal3UsbCreator
             };
             _chkCopyPostInstall = new CheckBox
             {
-                Text = "Incluir app nativa 'ThinkPad T14 Gen 2 Metal 3 Installer.app' en el USB (1 clic en macOS)",
+                Text = "Incluir el DMG de instalación Metal 3 en el USB (1 clic en macOS)",
                 Location = new Point(16, 101),
                 Size = new Size(620, 22),
                 Checked = true,
@@ -300,16 +301,14 @@ namespace ThinkPadT14Metal3UsbCreator
             try
             {
                 using (var searcher = new ManagementObjectSearcher(
-                    "SELECT Index, Model, Size, InterfaceType, MediaType FROM Win32_DiskDrive"))
+                    "SELECT PNPDeviceID, Index, Model, Size, InterfaceType, MediaType FROM Win32_DiskDrive"))
                 {
                     foreach (ManagementObject drive in searcher.Get())
                     {
                         string iface = Convert.ToString(drive["InterfaceType"]) ?? "";
-                        string media = Convert.ToString(drive["MediaType"]) ?? "";
-                        bool isUsb = iface.Equals("USB", StringComparison.OrdinalIgnoreCase) ||
-                                     media.IndexOf("Removable", StringComparison.OrdinalIgnoreCase) >= 0;
-                        if (!isUsb) continue;
-
+                        if (!iface.Equals("USB", StringComparison.OrdinalIgnoreCase)) continue;
+                        string deviceId = Convert.ToString(drive["PNPDeviceID"]);
+                        if (string.IsNullOrWhiteSpace(deviceId)) continue;
                         int index = Convert.ToInt32(drive["Index"]);
                         long size = drive["Size"] != null ? Convert.ToInt64(drive["Size"]) : 0;
                         if (size < 1800L * 1024 * 1024) continue; // Ignorar lectores vacíos o < 1.8 GB
@@ -320,6 +319,7 @@ namespace ThinkPadT14Metal3UsbCreator
                         var info = new UsbDiskInfo
                         {
                             Index = index,
+                            DeviceId = deviceId,
                             Model = model,
                             SizeBytes = size,
                             InterfaceType = iface,
@@ -337,7 +337,7 @@ namespace ThinkPadT14Metal3UsbCreator
 
             if (_usbDisks.Count > 0)
             {
-                _cmbUsb.SelectedIndex = 0;
+                _cmbUsb.SelectedIndex = _usbDisks.Count == 1 ? 0 : -1;
                 _btnStart.Enabled = true;
                 Log($"Detectadas {_usbDisks.Count} memoria(s) USB disponible(s).");
             }
@@ -350,34 +350,45 @@ namespace ThinkPadT14Metal3UsbCreator
             }
         }
 
+        private const string Storage = @"root\Microsoft\Windows\Storage";
+        private const string Installer = "ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg";
+
+        private static void VerifyTarget(UsbDiskInfo disk)
+        {
+            using (var q = new ManagementObjectSearcher(
+                $"SELECT * FROM Win32_DiskDrive WHERE Index={disk.Index}"))
+            using (var storage = new ManagementObjectSearcher(Storage,
+                $"SELECT * FROM MSFT_Disk WHERE Number={disk.Index}"))
+            {
+                var drive = q.Get().Cast<ManagementObject>().Single();
+                var current = storage.Get().Cast<ManagementObject>().Single();
+                if (!String.Equals(Convert.ToString(drive["PNPDeviceID"]), disk.DeviceId, StringComparison.OrdinalIgnoreCase)
+                    || Convert.ToInt64(drive["Size"]) != disk.SizeBytes
+                    || Convert.ToInt32(current["BusType"]) != 7
+                    || !object.Equals(current["IsBoot"], false) || !object.Equals(current["IsSystem"], false)
+                    || !object.Equals(current["IsReadOnly"], false) || !object.Equals(current["IsOffline"], false))
+                    throw new InvalidOperationException("Disco cambiado, protegido o de sistema. Actualiza la lista de USB.");
+            }
+        }
+
         private static string FindDriveLetterForDisk(int diskIndex)
         {
-            try
+            var candidates = new List<DriveInfo>();
+            using (var q = new ManagementObjectSearcher(Storage,
+                $"SELECT DriveLetter FROM MSFT_Partition WHERE DiskNumber={diskIndex}"))
             {
-                using (var partSearcher = new ManagementObjectSearcher(
-                    $"ASSOCIATORS OF {{Win32_DiskDrive.DeviceID='\\\\.\\PHYSICALDRIVE{diskIndex}'}} WHERE AssocClass=Win32_DiskDriveToDiskPartition"))
+                foreach (ManagementObject part in q.Get())
                 {
-                    foreach (ManagementObject part in partSearcher.Get())
-                    {
-                        string partId = Convert.ToString(part["DeviceID"]);
-                        using (var ldSearcher = new ManagementObjectSearcher(
-                            $"ASSOCIATORS OF {{Win32_DiskPartition.DeviceID='{partId}'}} WHERE AssocClass=Win32_LogicalDiskToPartition"))
-                        {
-                            foreach (ManagementObject ld in ldSearcher.Get())
-                            {
-                                string devId = Convert.ToString(ld["DeviceID"]);
-                                if (!string.IsNullOrEmpty(devId))
-                                    return devId + "\\";
-                            }
-                        }
-                    }
+                    string letter = Convert.ToString(part["DriveLetter"]);
+                    if (!Regex.IsMatch(letter ?? "", "^[A-Za-z]$")) continue;
+                    var drive = new DriveInfo(letter);
+                    if (drive.IsReady && drive.DriveFormat.Equals("FAT32", StringComparison.OrdinalIgnoreCase))
+                        candidates.Add(drive);
                 }
             }
-            catch
-            {
-                // Ignorar si aún no tiene letra asignada
-            }
-            return "";
+            var labelled = candidates.Where(d => d.VolumeLabel.Equals("MACINSTALL", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (labelled.Count == 1) return labelled[0].Name;
+            return candidates.Count == 1 ? candidates[0].Name : "";
         }
 
         private async Task StartWorkflowAsync()
@@ -393,6 +404,12 @@ namespace ThinkPadT14Metal3UsbCreator
             bool doRecovery = _chkDownloadRecovery.Checked;
             bool doSmbios = _chkGenSmbios.Checked;
             bool doPostInstall = _chkCopyPostInstall.Checked;
+
+            if (!doSmbios)
+            {
+                MessageBox.Show("La instalación automática requiere una identidad SMBIOS propia. Activa Generar SMBIOS para continuar.");
+                return;
+            }
 
             // Verificar que el payload embebido exista dentro del .exe
             if (Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip") == null)
@@ -423,6 +440,7 @@ namespace ThinkPadT14Metal3UsbCreator
             try
             {
                 Directory.CreateDirectory(tempDir);
+                VerifyTarget(disk);
                 string usbRoot = disk.DriveLetter;
 
                 // PASO 1: Formateo GPT + FAT32
@@ -436,13 +454,21 @@ namespace ThinkPadT14Metal3UsbCreator
                 else
                 {
                     if (string.IsNullOrEmpty(usbRoot) || !Directory.Exists(usbRoot))
-                        throw new InvalidOperationException("El USB no tiene letra de unidad asignada. Marca la casilla 'Formatear USB'.");
+                        throw new InvalidOperationException("Selecciona una USB FAT32 con letra asignada. Si tiene varias particiones FAT32, etiqueta una MACINSTALL.");
                     Log($"Usando partición existente en {usbRoot}");
                 }
 
+                VerifyTarget(disk);
+                if (!String.Equals(usbRoot, FindDriveLetterForDisk(disk.Index), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("La partición cambió. Vuelve a seleccionar la USB.");
+                if (new DriveInfo(usbRoot).AvailableFreeSpace < (doRecovery ? 1500L : 300L) * 1024 * 1024)
+                    throw new IOException("Espacio insuficiente en la partición FAT32.");
+                string stage = Path.Combine(usbRoot, "T14-stage-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(stage);
+                Log($"Preparando y validando en {stage}. Si se interrumpe, se conserva la carpeta de trabajo.");
                 // PASO 2: Extraer EFI y Post-Instalación desde el .exe embebido
                 SetProgress(15, "Paso 2/4: Extrayendo EFI (OpenCore 1.0.8 + XeGfx Metal 3 + Audio HDMI v1.1.0 + S3) y archivos post-instalación...");
-                await Task.Run(() => ExtractEmbeddedPayload(usbRoot, tempDir, doPostInstall, ct), ct);
+                await Task.Run(() => ExtractEmbeddedPayload(stage, tempDir, doPostInstall, ct), ct);
                 SetProgress(35, "EFI y archivos de post-instalación copiados correctamente.");
 
                 // PASO 3: Generar e inyectar SMBIOS único MacBookPro16,2
@@ -450,33 +476,39 @@ namespace ThinkPadT14Metal3UsbCreator
                 if (doSmbios)
                 {
                     SetProgress(40, "Paso 3/4: Generando SMBIOS único MacBookPro16,2 con macserial.exe...");
-                    generatedSerial = await Task.Run(() => GenerateAndInjectSmbios(usbRoot, tempDir, doPostInstall), ct);
-                    Log($"[OK] SMBIOS único generado e inyectado en todos los perfiles: {generatedSerial}");
+                    generatedSerial = await Task.Run(() => GenerateAndInjectSmbios(stage, tempDir), ct);
+                    Log($"[OK] SMBIOS único generado e inyectado en todos los perfiles");
                 }
 
                 // PASO 4: Descargar Recovery oficial de macOS Sequoia 15.8.x desde Apple
                 if (doRecovery)
                 {
                     SetProgress(45, "Paso 4/4: Conectando con Apple para descargar macOS Sequoia 15.8.x...");
-                    await DownloadSequoiaRecoveryAsync(usbRoot, ct);
+                    await DownloadSequoiaRecoveryAsync(stage, ct);
                 }
 
-                SetProgress(100, "¡USB COMPLETO Y LISTO PARA ARRANCAR EN TU THINKPAD T14 GEN 2!");
+                ct.ThrowIfCancellationRequested();
+                VerifyTarget(disk);
+                if (!String.Equals(usbRoot, FindDriveLetterForDisk(disk.Index), StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("La unidad de destino cambió.");
+                CommitStage(usbRoot, stage);
+                SetProgress(100, "Archivos seleccionados instalados.");
                 Log("=================================================================");
                 Log("¡PROCESO COMPLETADO CON ÉXITO!");
                 Log($"Unidad lista: {usbRoot}");
                 if (!string.IsNullOrEmpty(generatedSerial))
-                    Log($"SMBIOS generado: MacBookPro16,2 | Serial: {generatedSerial}");
+                    Log($"SMBIOS generado: MacBookPro16,2");
                 Log("=================================================================");
 
                 string doneMsg =
-                    $"¡Tu USB ({usbRoot}) está 100% listo!\n\n" +
-                    (string.IsNullOrEmpty(generatedSerial) ? "" : $"SMBIOS generado: MacBookPro16,2 ({generatedSerial})\n\n") +
+                    $"Archivos copiados a {usbRoot}.\n\n" +
+                    (string.IsNullOrEmpty(generatedSerial) ? "" : $"SMBIOS generado: MacBookPro16,2\n\n") +
                     "Siguientes pasos en tu ThinkPad T14 Gen 2:\n" +
                     "1. Enciende presionando F12 y selecciona el USB 'MACINSTALL'.\n" +
                     "2. En OpenCore elige 'macOS Base System' e instala macOS Sequoia.\n" +
-                    "3. Al entrar al escritorio de macOS por primera vez, abre el USB y haz doble clic en 'ThinkPad T14 Gen 2 Metal 3 Installer.app'.";
+                    "3. Al entrar al escritorio de macOS por primera vez, abre el DMG Metal 3 y ejecuta la app que contiene.";
 
+                if (!doRecovery || !doPostInstall) doneMsg = "Se copiaron los componentes seleccionados. Comprueba Recovery y el instalador antes de arrancar.";
                 MessageBox.Show(doneMsg, "¡USB Listo!", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (OperationCanceledException)
@@ -502,6 +534,7 @@ namespace ThinkPadT14Metal3UsbCreator
         {
             ct.ThrowIfCancellationRequested();
 
+            VerifyTarget(disk);
             // Windows diskpart limita FAT32 nativo a 32 GB. Si el USB es > 28 GB creamos una partición de 16 GB FAT32.
             bool limitPartition = disk.SizeBytes > 28L * 1024 * 1024 * 1024;
             string createPartCmd = limitPartition ? "create partition primary size=16384" : "create partition primary";
@@ -556,21 +589,47 @@ namespace ThinkPadT14Metal3UsbCreator
             throw new Exception("El USB se formateó pero Windows no asignó una letra de unidad automáticamente. Desconecta y reconecta el USB.");
         }
 
+        private static void CommitStage(string root, string stage)
+        {
+            string backup = Path.Combine(root, "T14-backup-" + Guid.NewGuid().ToString("N"));
+            var undo = new Stack<Action>();
+            Directory.CreateDirectory(backup);
+            try
+            {
+                // Change only our boot folders. Keep Microsoft and other EFI vendors in place.
+                foreach (string item in new[] { Installer, "com.apple.recovery.boot", "EFI/OC", "EFI/BOOT" })
+                {
+                    string incoming = Path.Combine(stage, item);
+                    if (!File.Exists(incoming) && !Directory.Exists(incoming)) continue;
+                    string target = Path.Combine(root, item);
+                    string saved = Path.Combine(backup, item);
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    Directory.CreateDirectory(Path.GetDirectoryName(saved));
+                    Action<string,string> move = (a,b) => {
+                        if (Directory.Exists(a)) Directory.Move(a,b);
+                        else File.Move(a,b);
+                    };
+                    if (Directory.Exists(target) || File.Exists(target))
+                    {
+                        move(target, saved);
+                        undo.Push(() => move(saved, target));
+                    }
+                    move(incoming, target);
+                    undo.Push(() => move(target, incoming));
+                }
+            }
+            catch
+            {
+                while (undo.Count > 0) undo.Pop()();
+                throw;
+            }
+            try { Directory.Delete(Path.Combine(stage, "EFI")); Directory.Delete(stage); }
+            catch (IOException) { /* Preserve unexpected files. */ }
+        }
+
         private void ExtractEmbeddedPayload(string usbRoot, string tempDir, bool includePostInstall, CancellationToken ct)
         {
-            string efiDest = Path.Combine(usbRoot, "EFI");
-            string appDest = Path.Combine(usbRoot, "ThinkPad T14 Gen 2 Metal 3 Installer.app");
-
-            if (Directory.Exists(efiDest))
-            {
-                string backup = Path.Combine(usbRoot, "EFI.backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-                Log($"Respaldando EFI previo en {backup}...");
-                Directory.Move(efiDest, backup);
-            }
-            if (includePostInstall && Directory.Exists(appDest))
-            {
-                Directory.Delete(appDest, true);
-            }
+            string appDest = Path.Combine(usbRoot, Installer);
 
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Read))
@@ -602,12 +661,15 @@ namespace ThinkPadT14Metal3UsbCreator
                         Directory.CreateDirectory(Path.GetDirectoryName(destFile));
                         entry.ExtractToFile(destFile, true);
                     }
-                    // 2) Copiar la app nativa de macOS (ThinkPad T14 Gen 2 Metal 3 Installer.app) a la raíz del USB
-                    else if (includePostInstall && norm.StartsWith("ThinkPad T14 Gen 2 Metal 3 Installer.app/", StringComparison.OrdinalIgnoreCase))
+                    // Preserve the signed app, file modes and links inside the original DMG.
+                    else if (includePostInstall && norm.Equals(Installer, StringComparison.OrdinalIgnoreCase))
                     {
-                        string destFile = Path.Combine(usbRoot, norm.Replace('/', Path.DirectorySeparatorChar));
-                        Directory.CreateDirectory(Path.GetDirectoryName(destFile));
-                        entry.ExtractToFile(destFile, true);
+                        entry.ExtractToFile(appDest, false);
+                        using (var sha = SHA256.Create())
+                        using (var original = entry.Open())
+                        using (var copy = File.OpenRead(appDest))
+                            if (!sha.ComputeHash(original).SequenceEqual(sha.ComputeHash(copy)))
+                                throw new IOException("Falló la verificación del DMG.");
                     }
 
                     if (count % 40 == 0 || count == total)
@@ -634,11 +696,12 @@ namespace ThinkPadT14Metal3UsbCreator
             Log("[OK] Guardado config-acelerado.plist (XeGfx Metal 3 + Cursor HW HDMI + Audio HDMI v1.1.0) listo para Fase 2.");
             if (includePostInstall)
             {
-                Log($"[OK] App nativa Metal 3 de macOS (todo incluido) copiada en {appDest}");
+                if (!File.Exists(appDest)) throw new IOException("Falta el instalador DMG.");
+                Log($"[OK] DMG verificado en {appDest}");
             }
         }
 
-        private string GenerateAndInjectSmbios(string usbRoot, string tempDir, bool includePostInstall)
+        private string GenerateAndInjectSmbios(string usbRoot, string tempDir)
         {
             string macserial = Path.Combine(tempDir, "macserial.exe");
             string ocvalidate = Path.Combine(tempDir, "ocvalidate.exe");
@@ -686,12 +749,9 @@ namespace ThinkPadT14Metal3UsbCreator
                 romBytes[5] = rand3[2];
             }
             string romBase64 = Convert.ToBase64String(romBytes);
-            Log($"  Serial: {serial} | MLB: {mlb} | UUID: {uuid}");
+            Log("Identidad SMBIOS generada.");
 
             var targetDirs = new List<string> { Path.Combine(usbRoot, "EFI", "OC") };
-            if (includePostInstall)
-                targetDirs.Add(Path.Combine(usbRoot, "ThinkPad T14 Gen 2 Metal 3 Installer.app", "Contents", "Resources", "EFI", "OC"));
-
             var utf8NoBom = new UTF8Encoding(false);
             foreach (string dir in targetDirs)
             {
@@ -700,7 +760,7 @@ namespace ThinkPadT14Metal3UsbCreator
                 {
                     string content = File.ReadAllText(plistPath, Encoding.UTF8);
                     int idx = content.IndexOf("<key>PlatformInfo</key>", StringComparison.Ordinal);
-                    if (idx < 0) continue;
+                    if (idx < 0) throw new InvalidDataException("Falta PlatformInfo en " + plistPath);
 
                     string prefix = content.Substring(0, idx);
                     string tail = content.Substring(idx);
@@ -709,13 +769,16 @@ namespace ThinkPadT14Metal3UsbCreator
                     tail = ReplaceFirstPlistValue(tail, "SystemSerialNumber", "string", serial);
                     tail = ReplaceFirstPlistValue(tail, "SystemUUID", "string", uuid);
 
+                    if (new[] { serial, mlb, uuid, romBase64 }.Any(v => !tail.Contains(v)))
+                        throw new InvalidDataException("SMBIOS incompleto en " + plistPath);
                     File.WriteAllText(plistPath, prefix + tail, utf8NoBom);
                 }
             }
 
-            if (File.Exists(ocvalidate))
+            if (!File.Exists(ocvalidate)) throw new FileNotFoundException("Falta ocvalidate.exe");
+            foreach (var profile in Directory.GetFiles(targetDirs[0], "config*.plist"))
             {
-                string cfgToCheck = Path.Combine(usbRoot, "EFI", "OC", "config.plist");
+                string cfgToCheck = profile;
                 var valPsi = new ProcessStartInfo
                 {
                     FileName = ocvalidate,
@@ -732,7 +795,7 @@ namespace ThinkPadT14Metal3UsbCreator
                     if (proc.ExitCode == 0)
                         Log("[OK] ocvalidate.exe: config.plist del USB validado sin errores.");
                     else
-                        Log("[AVISO] ocvalidate.exe reportó: " + valOut.Trim());
+                        throw new InvalidDataException("ocvalidate rechazó config.plist. " + valOut.Trim());
                 }
             }
 
@@ -840,7 +903,7 @@ namespace ThinkPadT14Metal3UsbCreator
             string dmgPath = Path.Combine(recDir, "BaseSystem.dmg");
             Log("Descargando BaseSystem.dmg (macOS Sequoia Recovery, ~750 MB)...");
             await DownloadAssetAsync(info["AU"], info["AT"], dmgPath, 48, 98, "BaseSystem.dmg", ct);
-            Log("[OK] Imagen de recuperación de macOS Sequoia descargada y verificada en com.apple.recovery.boot\\.");
+            Log("[OK] Imagen de recuperación de macOS Sequoia descargada en com.apple.recovery.boot\\.");
         }
 
         private async Task DownloadAssetAsync(

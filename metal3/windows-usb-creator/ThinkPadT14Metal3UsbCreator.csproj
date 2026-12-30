@@ -11,9 +11,9 @@
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
     <Optimize>true</Optimize>
-    <Version>4.0.0</Version>
+    <Version>4.1.0</Version>
     <Product>ThinkPad T14 Gen 2 Metal 3 Hackintosh USB Creator</Product>
-    <Description>Creador automático de USB macOS Sequoia 15.8.x + OpenCore 1.0.8 + XeGfx v0.3.2-beta.2+ Metal 3 (108/108, VT 95/95 AV1/VP9/HEVC/H.264, HDMI 2.0, DMC 2.12, S3 4ms, OpenUSB4 v0.12.0) para ThinkPad T14 Gen 2 Intel</Description>
+    <Description>Creador automático de USB macOS Sequoia 15.8.x + OpenCore 1.0.8 + XeGfx v0.3.2-beta.2+ Metal 3 (108/108, VT 95/95 AV1/VP9/HEVC/H.264, HDMI 2.0, DMC 2.12, GGTT dinámica, OpenUSB4 v0.12.0) para ThinkPad T14 Gen 2 Intel</Description>
   </PropertyGroup>
 
   <ItemGroup>
