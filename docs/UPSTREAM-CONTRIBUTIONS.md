@@ -10,31 +10,18 @@
 | Patch | Scope | Highlights |
 |---|---|---|
 | [`04-xegfx-t14g2-complete-vs-7007e77.patch`](../metal3/patches/04-xegfx-t14g2-complete-vs-7007e77.patch) | Full fork diff | Clean combined diff of all components vs `7007e77` |
-| [`05-hdmi20-pipeb-ddc-dmc212-tc-dekel.patch`](../metal3/patches/05-hdmi20-pipeb-ddc-dmc212-tc-dekel.patch) | `XeGfxIntelFB` + `XeGfxAGDC` | GGTT `0xFEF00000` S3 fix, HDMI 2.0 Pipe B 2nd FB + HW cursor + ELD audio, GMBUS state-machine fix, DDC/CI, Tiger Lake DMC 2.12 (`4460 words`), USB-C Dekel PHY + DP 1.2/1.4 headers |
+| [`05-hdmi20-pipeb-ddc-dmc212-tc-dekel.patch`](../metal3/patches/05-hdmi20-pipeb-ddc-dmc212-tc-dekel.patch) | `XeGfxIntelFB` + `XeGfxAGDC` | GGTT `0xFEF00000 (obsolete, see 09)` S3 fix, HDMI 2.0 Pipe B 2nd FB + HW cursor + ELD audio, GMBUS state-machine fix, DDC/CI, Tiger Lake DMC 2.12 (`4460 words`), USB-C Dekel PHY + DP 1.2/1.4 headers |
 | [`06-vt-session1-ffmpeg-no-dyld-issue35.patch`](../metal3/patches/06-vt-session1-ffmpeg-no-dyld-issue35.patch) | `XeGfxAccel` + `video/` | Native VideoToolbox & `ffmpeg` Session-1 HW encode/decode without `DYLD_INSERT_LIBRARIES` (upstream `#35`), dynamic resize fix for AV1/VP9 |
 | [`07-metal3-frontier-shared-event-icb-llvm19.patch`](../metal3/patches/07-metal3-frontier-shared-event-icb-llvm19.patch) | `plugin/` + `translator/` | Cross-process `NVMTLSharedEventHandle`, Stage-Boundary Counter Sampling, Sparse Textures on by default, Tier 2 Bindless 256 textures, GPU ICB BDA `ptrtoint`, LLVM 19+ `mesh_lower.rs`, ANV SBE>16 anti-crash guard |
 | [`08-openusb4-v0120-t14g2-v2-icm-hotplug-s3.patch`](../metal3/patches/08-openusb4-v0120-t14g2-v2-icm-hotplug-s3.patch) | `OpenUSB4 v0.12.0` | Dual-NHI (`9A1B` + `9A1D`) TRP LTR `0x0400` in ICM mode + multi-cycle S3 ICM/DMA ring watchdog |
 
 ---
 
-## 1. Critical S3 Root Cause & Fix: Top-of-GGTT Collision with `uc_fw_ggtt_offset()` (`BootROM = 0x50`)
+## 1. HDMI scanout and HuC after S3
 
-- **Symptom:** On Tiger Lake S3 resume with `XeGfx v0.3.2-beta.2`, GuC failed RSA verification (`GT0: GUC: BootROM = 0x50 (firmware signature verification failed)`) and `xegfx` stayed wedged when `XeGfxIntelFB`'s secondary HDMI framebuffer mapped its scanout at `0xFEE00000`.
-- **Root Cause:** Linux `i915` reserves **`0xFEE00000..0xFEEFFFFF` (`1 MiB`)** as `uc_fw_ggtt_offset()` for GuC (`tgl_guc_70.1.1.bin`) and HuC (`tgl_huc_7.9.3.bin`) DMA loading. Writing secondary scanout PTEs into `0xFEE00000` clobbers the firmware GGTT window on wake.
-- **Fix (`xefb_hdmi_fb.h`):**
-  ```text
-  0xFEE00000 .. 0xFEEFFFFF  ( 1 MiB) : i915 uc_fw_ggtt_offset() — NEVER TOUCH
-  0xFEF00000 .. 0xFFDFFFFF  (15 MiB) : XeGfxHdmiFramebuffer scanout (kGgttBase)
-  0xFFE00000 .. 0xFFE7FFFF  (512 KiB): Pipe B HW cursor (kCurGgttBase)
-  0xFFF60000 .. 0xFFFDFFFF  (512 KiB): Pipe A HW cursor (XIFB_CUR_GGTT)
-  ```
-  Protected by compile-time `static_assert` invariants.
-- **Live Post-S3 Proof ([`docs/logs/phase14-beta2-s3-certified.txt`](logs/phase14-beta2-s3-certified.txt)):**
-  - `debug.xegfx_pm_info`: `up | downs 1 ups 1 refused 0 lost 0 wedged 0 last 0 | down 12 ms up 4 ms`
-  - `XeGfxIntelFB`: `DMC 2.12 loaded (4460 words)`, `DC9 err 0`, panel on in `258 ms`
-  - Post-S3 Metal 3 PASS (`0.2 s`), VT HW H.264/HEVC encode `16/16 HW`, OpenUSB4 `10/10 PASS`, `0` crashes.
+[Patch 09](../metal3/patches/09-hdmi-ggtt.patch) targets XeGfx **9d8590f**, separately from the historical series above. The fixed address in patch 05 overlaps firmware. The new path uses i915 allocations below `0xFEE00000`. The observed 15 MiB allocation was `[0x01140000, 0x02040000)`.
 
----
+After one sleep/wake cycle without an external display, the kernel reported full HuC authentication. H.264, HEVC and Main10 each decoded 30/30 frames in hardware and HEVC VBR remained active. See [test details and the separate FFmpeg 8 build](HuC.md). These results apply to the patched build only.
 
 ## 2. Upstream `#35` — Pure VideoToolbox & Stock `ffmpeg` HW Encode/Decode Without `DYLD_INSERT_LIBRARIES`
 
@@ -118,6 +105,6 @@ clang++ -std=c++17 -Wall -Werror -O2 -I<XeGfx-repo>/kexts/XeGfxIntelFB \
 
 ## Honest Open Items
 
-1. **Post-S3 HuC re-authentication (`XeGfx.kext` upstream):** `GT0: GUC: CT: Sending action 0x4000 failed (-5) status=0xE0000020` disables `VK_KHR_video_decode_h265` after S3 wake until reboot (GuC/SLPC/RC, H.264/HEVC HW encode, VP9/AV1 HW decode, and Metal 3 all remain 100% healthy; VideoToolbox falls back cleanly to SW HEVC decode with zero crashes).
+1. **HuC after S3**. Repeat the [patch 09 test](HuC.md) over multiple cycles with an external display and check both extended and mirrored output.
 2. **USB-C Pipe C live modeset (`debug.xefb_tc_test=1`):** triggers a hard freeze during live Pipe C activation on `TC3`; kept strictly dormant (`=0`) at boot while staged diagnostics (`PLL only` → `LT only` → `Pipe C`) are prepared. Also note: after DC9/S3 wake, `SHOTPLUG_CTL_TC` (`0xC4034`) and `TBT_HOTPLUG_CTL` (`0x44030`) reset from `0x8888` to `0x0000` and should be restored in `sleepUp()` once live TC hotplug is enabled.
 3. **Physical 4K@60 HDMI & positive DDC/CI monitor verification:** DPLL 594 MHz and SCDC/DDC/CI are unit-tested, while physical HDMI testing so far used a 1080p `MS-HDMI-RX` capture sink (no physical 4K60 or DDC/CI-capable monitor on hand yet).

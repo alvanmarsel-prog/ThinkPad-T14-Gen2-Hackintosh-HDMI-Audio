@@ -81,7 +81,7 @@ La app pide permisos de administrador de forma automática al ejecutarse.
 | **Salida HDMI integrada (DDI B)** | Funciona | 2.º `IOFramebuffer` (`15 MiB`), cursor HW Pipe B, EDID dinámico, GMBUS anti-hang y soporte SCDC/DDC/CI |
 | **Audio HDMI (48 kHz)** | Funciona | `XeGfxHdmiAudio` (`ELD`) en Metal 3; módulo `-wex-tgl-hdmi-audio` en Metal 2. Sobrevive a reposo S3 |
 | **Altavoces, jack 3.5 mm y micrófono** | Funciona | `AppleALC` (`ALC257`, `layout-id=97`) + `IntelSSTDMIC` |
-| **Suspensión / despertar S3** | Funciona | Requiere `Sleep State = Linux` en BIOS; despertar GPU certificado en **`4 ms`** (`0xFEF00000` GGTT fix) |
+| **Suspensión / despertar S3** | 1 ciclo verificado | BIOS `Sleep State = Linux`. Con el [parche 09](docs/HuC.md), la GPU tardó 5 ms en reactivarse y HuC volvió a autenticarse. |
 | **Thunderbolt 4 / USB4 (Dual NHI)** | Funciona | `OpenUSB4 v0.12.0-t14g2-v2` (`10/10 PASS` pre y post-S3, `TDM0` + `TDM1`, TRP LTR `0x0400`, 2 buses 40 Gb/s) |
 | **USB-C / DP Alt-Mode (Dekel PHY)** | Parcial (sonda OK) | Detección FIA + DPCD + EDID validada en `TC3` (`5.4 Gbps`, 0 errores); modeset activo Pipe C en desarrollo (inactivo por defecto) |
 | **Wi-Fi y Bluetooth (Intel AX201)** | Funciona | `ForbiddenItlwm` + `IntelBluetoothFirmware` + `BlueToolFixup` + `BTLEAdvFixup` |
@@ -95,11 +95,11 @@ La app pide permisos de administrador de forma automática al ejecutarse.
 
 Todo el código fuente, los parches modulares, las pruebas unitarias y los logs de hardware real están abiertos para facilitar su revisión y adopción en upstream o en otras laptops Intel Xe (Tiger Lake, Alder Lake, Raptor Lake, Meteor Lake).
 
-- 👉 **[Notas técnicas para upstream (`docs/UPSTREAM-CONTRIBUTIONS.md`)](docs/UPSTREAM-CONTRIBUTIONS.md)** — índice de parches `04..08`, mapa exacto GGTT `0xFEE00000→0xFEF00000`, detalles de `#35` y `#42`, y comandos de verificación.
+- 👉 **[Notas técnicas para upstream (`docs/UPSTREAM-CONTRIBUTIONS.md`)](docs/UPSTREAM-CONTRIBUTIONS.md)** — índice de parches `04..09`, reserva dinámica GGTT, detalles de `#35` y `#42`, y comandos de verificación.
 - 👉 **[Guía completa de ingeniería inversa (`docs/DEVELOPERS.md`)](docs/DEVELOPERS.md)** — metodología (`nm`/`otool`, AIR IR, MMIO/DBUF/GGTT vs Linux `i915` y `drivers/thunderbolt`).
 - **Parches modulares contra `rodgod-rr/XeGfx-intel-drivers@7007e77` ([`metal3/patches/`](metal3/patches/)):**
   - [`04-xegfx-t14g2-complete-vs-7007e77.patch`](metal3/patches/04-xegfx-t14g2-complete-vs-7007e77.patch) — diff completo limpio sobre upstream `7007e77`.
-  - [`05-hdmi20-pipeb-ddc-dmc212-tc-dekel.patch`](metal3/patches/05-hdmi20-pipeb-ddc-dmc212-tc-dekel.patch) — `XeGfxIntelFB` + `XeGfxAGDC`: HDMI 2.0, Pipe B HW cursor, GMBUS fix, GGTT `0xFEF00000` S3 fix, DMC 2.12, USB-C Dekel PHY/DP.
+  - [`05-hdmi20-pipeb-ddc-dmc212-tc-dekel.patch`](metal3/patches/05-hdmi20-pipeb-ddc-dmc212-tc-dekel.patch) — `XeGfxIntelFB` + `XeGfxAGDC`: HDMI 2.0, Pipe B HW cursor, GMBUS fix, GGTT fija obsoleta (ver 09), DMC 2.12, USB-C Dekel PHY/DP.
   - [`06-vt-session1-ffmpeg-no-dyld-issue35.patch`](metal3/patches/06-vt-session1-ffmpeg-no-dyld-issue35.patch) — `XeGfxAccel` + `video/`: `debug.xeaccel_vt_hints=23`, slots `.s1` (`#35`), resize AV1/VP9.
   - [`07-metal3-frontier-shared-event-icb-llvm19.patch`](metal3/patches/07-metal3-frontier-shared-event-icb-llvm19.patch) — `plugin/` + `translator/`: `NVMTLSharedEventHandle`, Stage-Boundary Counters, Sparse default, Tier 2 Bindless 256, GPU ICB BDA, LLVM 19+ `mesh_lower.rs`, guarda ANV SBE>16.
   - [`08-openusb4-v0120-t14g2-v2-icm-hotplug-s3.patch`](metal3/patches/08-openusb4-v0120-t14g2-v2-icm-hotplug-s3.patch) — `OpenUSB4 v0.12.0` Dual NHI + TRP LTR + ICM S3 watchdog.
@@ -124,9 +124,9 @@ Todo el código fuente, los parches modulares, las pruebas unitarias y los logs 
 
 ### Resumen de hallazgos clave (listos para portar a upstream)
 
-1. **Causa raíz y fix de `GuC: BootROM = 0x50` al despertar de S3 (Top-of-GGTT map en Tiger Lake):**
-   - En Tiger Lake, `i915` reserva `0xFEE00000..0xFEEFFFFF` (`uc_fw_ggtt_offset()`) para DMA de `tgl_guc_70.1.1.bin` y `tgl_huc_7.9.3.bin`. Colocar un framebuffer secundario en `0xFEE00000` sobreescribe las entradas GGTT del firmware y rompe la verificación RSA del BootROM al despertar de S3 (`BootROM = 0x50`).
-   - Reubicar el scanout de 15 MiB en **`0xFEF00000..0xFFDFFFFF`** y el cursor Pipe B en **`0xFFE00000..0xFFE7FFFF`** (con `static_assert` en tiempo de compilación, debajo del cursor Pipe A `0xFFF60000`) restauró S3 limpio con `XeGfx v0.3.2-beta.2` en **`4 ms`**.
+1. **[HuC y VideoToolbox después del reposo](docs/HuC.md)**. El parche 09 reserva la superficie HDMI mediante i915. La dirección fija del 05 invade el espacio de firmware. El 09 usa otra revisión base y se aplica por separado.
+
+   La [compilación experimental de FFmpeg 8.0.1](metal3/ffmpeg8) inicializa Metal en el proceso y verifica la aceleración de vídeo.
 2. **VideoToolbox puro y `ffmpeg` HW en Sesión #1 sin `DYLD_INSERT_LIBRARIES` (Upstream `#35`):**
    - `XeGfxAccel` (`debug.xeaccel_vt_hints=23`) publica las llaves IORegistry de los plugins Apple `x86_64`, disparando el registro nativo de `NVMTLDriverXe → NMXVT_Register` incluso en clientes sin Metal (CLI `ffmpeg`, `vtprobe`).
    - Slots `.s1` en `xevt.c`/`xevtenc.c` (`VTRating=300` decode / `-50` encode) + fix de resize dinámico en `xeav1dec.c`/`xevp9dec.c` + fast-path zero-copy `IOSurface` (`video-direct`, **2.54× más rápido** en 4K H.264): **`95/95 PASS`**, encode H.264/HEVC **`30/30` HW** en `ffmpeg` stock sin tocar firmas.
@@ -144,7 +144,7 @@ Todo el código fuente, los parches modulares, las pruebas unitarias y los logs 
    - Implementación Linux v6.12 bit-exacta (`xefb_tc_dkl.h`, `xefb_tc_dp.h`, `xefb_tc_pipec.h`), incluyendo el orden estricto de silicio Tiger Lake (`MGPLL` locked + `DDI_CLK_SEL_MG` **antes** de activar `PWR_WELL_CTL_DDI2`), verificado con **`18/18` pruebas unitarias host** (`clang++ -std=c++17 -Wall -Werror -O2`).
 
 > **Límites conocidos (transparencia técnica):**
-> - **HuC tras S3 (`XeGfx.kext` upstream):** tras despertar de S3, el firmware GuC/SLPC/RC y el encode H.264/HEVC HW sobreviven al 100 %, pero la re-autenticación HuC devuelve `status=0xE0000020` (desactiva `VK_KHR_video_decode_h265` hasta el próximo reinicio; VideoToolbox cae limpiamente a HEVC SW bit-exacto sin crashes).
+> - **HuC tras S3**. El error anterior `0xE0000020` no reapareció en el ciclo probado. Falta repetir con monitor HDMI y varios ciclos consecutivos.
 > - **USB-C Pipe C modeset en vivo (`debug.xefb_tc_test=1`):** mantenido inactivo por defecto (`=0`) al arranque mientras se depura un bloqueo al activar Pipe C en caliente; la sonda read-only `debug.xefb_tc_info` y `OpenUSB4` funcionan sin problemas.
 > - **4K@60 HDMI y DDC/CI positivo:** DPLL 594 MHz y SCDC/DDC/CI están verificados en pruebas unitarias (`12/12`), y el enlace HDMI físico está certificado hasta 1080p con receptor `MS-HDMI-RX` (sin monitor 4K físico conectado aún).
 > - **Panel eDP sin PSR1 físico:** el panel de esta unidad reporta `DPCD 0x70=0x00`, por lo que `DMC 2.12` + `DC9` actúan en display sleep y S3 (no DC5/DC6 con pantalla encendida).

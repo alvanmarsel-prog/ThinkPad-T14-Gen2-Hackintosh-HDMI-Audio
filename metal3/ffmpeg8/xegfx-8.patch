@@ -1,0 +1,282 @@
+--- a/Makefile
++++ b/Makefile
+@@ -48,7 +48,7 @@
+ include $(SRC_PATH)/tools/Makefile
+ include $(SRC_PATH)/ffbuild/common.mak
+ 
+-FF_EXTRALIBS := $(FFEXTRALIBS)
++FF_EXTRALIBS := $(FFEXTRALIBS) -framework Metal
+ FF_DEP_LIBS  := $(DEP_LIBS)
+ FF_STATIC_DEP_LIBS := $(STATIC_DEP_LIBS)
+ 
+--- a/libavcodec/Makefile
++++ b/libavcodec/Makefile
+@@ -1021,7 +1021,7 @@
+ OBJS-$(CONFIG_DXVA2)                      += dxva2.o
+ OBJS-$(CONFIG_NVDEC)                      += nvdec.o
+ OBJS-$(CONFIG_VAAPI)                      += vaapi_decode.o
+-OBJS-$(CONFIG_VIDEOTOOLBOX)               += videotoolbox.o
++OBJS-$(CONFIG_VIDEOTOOLBOX)               += videotoolbox.o xegfx_metal.o
+ OBJS-$(CONFIG_VDPAU)                      += vdpau.o
+ OBJS-$(CONFIG_VULKAN)                     += vulkan.o vulkan_video.o
+ 
+--- a/libavcodec/videotoolboxenc.c
++++ b/libavcodec/videotoolboxenc.c
+@@ -273,6 +273,7 @@
+     int frames_after;
+     int constant_bit_rate;
+ 
++    int xegfx;
+     int allow_sw;
+     int require_sw;
+     double alpha_quality;
+@@ -1214,6 +1215,52 @@
+ #endif
+ 
+         return AVERROR_EXTERNAL;
++    }
++
++    if (__builtin_available(macOS 10.13, *)) {
++        CFStringRef wanted = CFDictionaryGetValue(enc_info, kVTVideoEncoderSpecification_EncoderID);
++        if (wanted) {
++            CFTypeRef actual = NULL;
++            OSStatus rc = VTSessionCopyProperty(*session, kVTCompressionPropertyKey_EncoderID,
++                                                kCFAllocatorDefault, &actual);
++            int match = !rc && actual && CFEqual(actual, wanted);
++            if (actual) CFRelease(actual);
++            if (!match) {
++                av_log(avctx, AV_LOG_ERROR, "XeGfx session identity mismatch (status %d)\n", (int)rc);
++                return AVERROR_EXTERNAL;
++            }
++            // Both sessions must start at the requested rate, even before
++            // the first pair of timestamps is available to the encoder.
++            if (avctx->framerate.num > 0 && avctx->framerate.den > 0) {
++                double fps = av_q2d(avctx->framerate);
++                CFNumberRef rate = CFNumberCreate(NULL, kCFNumberDoubleType, &fps);
++                if (!rate)
++                    return AVERROR(ENOMEM);
++                rc = VTSessionSetProperty(*session, kVTCompressionPropertyKey_ExpectedFrameRate, rate);
++                CFRelease(rate);
++                if (rc) {
++                    av_log(avctx, AV_LOG_ERROR, "XeGfx frame rate rejected (%d)\n", (int)rc);
++                    return AVERROR_EXTERNAL;
++                }
++            }
++            // macOS may reject low-delay selection before consulting third-party
++            // encoders. Set it on the verified XeGfx instance, as in xelowlat.c.
++            if ((avctx->flags & AV_CODEC_FLAG_LOW_DELAY) && avctx->codec_id == AV_CODEC_ID_H264) {
++                CFStringRef key = compat_keys.kVTVideoEncoderSpecification_EnableLowLatencyRateControl;
++                CFTypeRef applied = NULL;
++                rc = VTSessionSetProperty(*session, key, kCFBooleanTrue);
++                if (!rc)
++                    rc = VTSessionCopyProperty(*session, key, kCFAllocatorDefault, &applied);
++                match = !rc && applied && CFEqual(applied, kCFBooleanTrue);
++                if (applied) CFRelease(applied);
++                if (!match) {
++                    av_log(avctx, AV_LOG_ERROR, "XeGfx low-delay property failed (%d)\n", (int)rc);
++                    return AVERROR_EXTERNAL;
++                }
++                av_log(avctx, AV_LOG_VERBOSE, "Verified XeGfx low-delay property\n");
++            }
++            av_log(avctx, AV_LOG_VERBOSE, "Verified XeGfx %s session\n", avcodec_get_name(avctx->codec_id));
++        }
+     }
+ 
+ #if defined (MAC_OS_X_VERSION_10_13) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_13)
+@@ -1632,6 +1679,8 @@
+     return 0;
+ }
+ 
++int ff_xegfx_register(void);
++
+ static int vtenc_configure_encoder(AVCodecContext *avctx)
+ {
+     CFMutableDictionaryRef enc_info;
+@@ -1693,6 +1742,18 @@
+     if (!enc_info) return AVERROR(ENOMEM);
+ 
+ #if !TARGET_OS_IPHONE
++    if (vtctx->xegfx && !vtctx->require_sw &&
++        (codec_type == kCMVideoCodecType_H264 || codec_type == kCMVideoCodecType_HEVC)) {
++        CFStringRef encoder = codec_type == kCMVideoCodecType_H264
++                             ? CFSTR("org.xegfx.videoencoder.avc")
++                             : CFSTR("org.xegfx.videoencoder.hevc");
++        if (ff_xegfx_register() < 0) {
++            CFRelease(enc_info);
++            return AVERROR_EXTERNAL;
++        }
++        // The very same specification is passed to extradata and frame sessions.
++        CFDictionarySetValue(enc_info, kVTVideoEncoderSpecification_EncoderID, encoder);
++    }
+     if(vtctx->require_sw) {
+         CFDictionarySetValue(enc_info,
+                              compat_keys.kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder,
+@@ -1708,8 +1769,9 @@
+     }
+ #endif
+ 
+-    // low-latency mode: eliminate frame reordering, follow a one-in-one-out encoding mode
+-    if ((avctx->flags & AV_CODEC_FLAG_LOW_DELAY) &&
++    // Apply low-delay directly on the verified XeGfx session.
++    if (!CFDictionaryContainsKey(enc_info, kVTVideoEncoderSpecification_EncoderID) &&
++        (avctx->flags & AV_CODEC_FLAG_LOW_DELAY) &&
+         ((avctx->codec_id == AV_CODEC_ID_H264) || (TARGET_CPU_ARM64 && avctx->codec_id == AV_CODEC_ID_HEVC))) {
+         if (!avctx->bit_rate) {
+             av_log(avctx, AV_LOG_ERROR, "Doesn't support automatic bitrate in low_delay mode, "
+@@ -2910,6 +2972,8 @@
+ 
+ #define VE AV_OPT_FLAG_VIDEO_PARAM | AV_OPT_FLAG_ENCODING_PARAM
+ #define COMMON_OPTIONS \
++    { "xegfx", "Register and select the installed XeGfx encoder before both sessions", OFFSET(xegfx), AV_OPT_TYPE_BOOL, \
++        { .i64 = 1 }, 0, 1, VE }, \
+     { "allow_sw", "Allow software encoding", OFFSET(allow_sw), AV_OPT_TYPE_BOOL, \
+         { .i64 = 0 }, 0, 1, VE }, \
+     { "require_sw", "Require software encoding", OFFSET(require_sw), AV_OPT_TYPE_BOOL, \
+--- a/libavcodec/videotoolbox.c
++++ b/libavcodec/videotoolbox.c
+@@ -727,6 +727,8 @@
+         vtctx->frame = NULL;
+     }
+ 
++    if (!image_buffer && !status && vtctx->hidden_vp9)
++        return;
+     if (!image_buffer) {
+         // kVTVideoDecoderReferenceMissingErr, defined since the macOS 12 SDKs
+         if (status != -17694)
+@@ -843,9 +845,7 @@
+                                                                    &kCFTypeDictionaryValueCallBacks);
+ 
+     CFDictionarySetValue(config_info,
+-                         codec_type == kCMVideoCodecType_HEVC ?
+-                            kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder :
+-                            kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder,
++                         kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder,
+                          kCFBooleanTrue);
+ 
+     avc_info = CFDictionaryCreateMutable(kCFAllocatorDefault,
+@@ -899,6 +899,8 @@
+     return config_info;
+ }
+ 
++int ff_xegfx_register(void);
++
+ static int videotoolbox_start(AVCodecContext *avctx)
+ {
+     AVVideotoolboxContext *videotoolbox = videotoolbox_get_context(avctx);
+@@ -970,6 +972,9 @@
+     }
+ #endif
+ 
++    if (ff_xegfx_register() < 0)
++        return AVERROR_EXTERNAL;
++
+     decoder_spec = videotoolbox_decoder_config_create(videotoolbox->cm_codec_type, avctx);
+ 
+     if (!decoder_spec) {
+@@ -989,9 +994,12 @@
+         return -1;
+     }
+ 
+-    buf_attr = videotoolbox_buffer_attributes_create(avctx->width,
++    // Keep native XeGfx planes. Forcing an IOSurface/OpenGL layout can
++    // corrupt the first chroma samples on non-aligned 8-bit output.
++    buf_attr = avctx->hwaccel_context ?
++               videotoolbox_buffer_attributes_create(avctx->width,
+                                                      avctx->height,
+-                                                     videotoolbox->cv_pix_fmt_type);
++                                                     videotoolbox->cv_pix_fmt_type) : NULL;
+ 
+     decoder_cb.decompressionOutputCallback = videotoolbox_decoder_callback;
+     decoder_cb.decompressionOutputRefCon   = avctx->internal->hwaccel_priv_data;
+@@ -1024,8 +1032,24 @@
+     case kVTVideoDecoderBadDataErr:
+         av_log(avctx, AV_LOG_VERBOSE, "VideoToolbox reported invalid data.\n");
+         return AVERROR_INVALIDDATA;
+-    case 0:
++    case 0: {
++        CFTypeRef hw = NULL;
++        OSStatus rc = VTSessionCopyProperty(videotoolbox->session,
++                          kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
++                          NULL, &hw);
++        int verified = !rc && hw && CFEqual(hw, kCFBooleanTrue);
++        if (hw) CFRelease(hw);
++        if (!verified) {
++            av_log(avctx, AV_LOG_ERROR, "VideoToolbox hardware decode not confirmed (%d)\n", (int)rc);
++            VTDecompressionSessionInvalidate(videotoolbox->session);
++            CFRelease(videotoolbox->session);
++            videotoolbox->session = NULL;
++            return AVERROR_EXTERNAL;
++        }
++        av_log(avctx, AV_LOG_VERBOSE, "Verified VideoToolbox hardware decode: %s\n",
++               avcodec_get_name(avctx->codec_id));
+         return 0;
++    }
+     default:
+         av_log(avctx, AV_LOG_VERBOSE, "Unknown VideoToolbox session creation error %d\n", (int)status);
+         return AVERROR_UNKNOWN;
+@@ -1072,7 +1096,7 @@
+     }
+ 
+     if (!vtctx->frame)
+-        return AVERROR_UNKNOWN;
++        return vtctx->hidden_vp9 && !vtctx->reconfig_needed ? 0 : AVERROR_UNKNOWN;
+ 
+     return videotoolbox_buffer_create(avctx, frame);
+ }
+--- a/libavcodec/vt_internal.h
++++ b/libavcodec/vt_internal.h
+@@ -45,6 +45,7 @@
+     // Current H264 parameters (used to trigger decoder restart on SPS changes).
+     uint8_t                     sps[3];
+     bool                        reconfig_needed;
++    bool                        hidden_vp9;
+ 
+     void *logctx;
+ } VTContext;
+--- a/libavcodec/videotoolbox_vp9.c
++++ b/libavcodec/videotoolbox_vp9.c
+@@ -125,6 +125,10 @@
+     const VP9SharedContext *h = avctx->priv_data;
+     AVFrame *frame = h->frames[CUR_FRAME].tf.f;
+ 
++    VTContext *vtctx = avctx->internal->hwaccel_priv_data;
++
++    // A hidden VP9 reference can complete successfully without an image.
++    vtctx->hidden_vp9 = h->h.invisible;
+     return ff_videotoolbox_common_end_frame(avctx, frame);
+ }
+ 
+--- /dev/null
++++ b/libavcodec/xegfx_metal.m
+@@ -0,0 +1,31 @@
++// SPDX-License-Identifier: LGPL-2.1-or-later
++#import <Metal/Metal.h>
++#include <pthread.h>
++#include "libavutil/error.h"
++#include "libavutil/log.h"
++
++int ff_xegfx_register(void);
++static pthread_once_t once = PTHREAD_ONCE_INIT;
++static id<MTLDevice> device;
++
++// Keep this device alive for the lifetime of the process. The XeGfx Metal
++// plug-in registers the codecs before VideoToolbox selects a session.
++static void start_device(void)
++{
++    @autoreleasepool {
++        device = MTLCreateSystemDefaultDevice();
++        if (device)
++            av_log(NULL, AV_LOG_VERBOSE, "VideoToolbox Metal device: %s\n",
++                   device.name.UTF8String);
++    }
++}
++
++int ff_xegfx_register(void)
++{
++    pthread_once(&once, start_device);
++    if (!device) {
++        av_log(NULL, AV_LOG_ERROR, "No default Metal device for XeGfx\n");
++        return AVERROR_EXTERNAL;
++    }
++    return 0;
++}

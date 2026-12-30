@@ -1,0 +1,324 @@
+--- a/kexts/XeGfxIntelFB/intelfb.cpp
++++ b/kexts/XeGfxIntelFB/intelfb.cpp
+@@ -564,8 +564,10 @@
+     IOSimpleLock *fCurLock = nullptr; bool fCurReady = false, fCurDdb = false, fCurOn = false;
+     bool fCurWanted = false; uint32_t fCurWhy = 1;   // pages and lock are there; the PLANE_SURF last logged while waiting
+     uint16_t fDevice = 0; IOPCIDevice *fPci = nullptr; uint32_t fDdbStart = 0, fDdbLast = 0;
+-    // Phase 4 Stage B.8: dedicated 16 MB double-buffered shadow scanout at GGTT 0xfef00000 / 0xff700000 (0% swapchain flicker!)
+-    static constexpr uint32_t kHdmiGgttBase = 0xfef00000u;
++    // The legacy mirror keeps its double buffer for the parent FB lifetime.
++    XeHdmiGgtt fMirrorGgtt;
++    bool fMirrorBusy = false;
++    uint64_t fMirrorGeneration = 0;
+     static constexpr uint32_t kHdmiSlotBytes = 0x800000u; // 8 MiB per slot (fits 1920x1080x4 = 8,294,400 B)
+     static constexpr unsigned kHdmiSrcCacheN = 4;
+     struct HdmiSrcMap { uint32_t surf = ~0u; uint32_t bytes = 0; uint64_t pte0 = 0; uint64_t pteN = 0; IOMemoryDescriptor *md = nullptr; IOMemoryMap *map = nullptr; const uint8_t *kva = nullptr; };
+@@ -742,7 +744,7 @@
+         if (__atomic_load_n(&me->fHdmiVbl, __ATOMIC_ACQUIRE) && me->fR) {
+             const uint32_t surf = me->rd(XePipeB::PLANE_SURFLIVE_1_A);
+             if (surf != ~0u && surf != me->fHdmiLastSrc) {
+-                if (me->fHdmiKva && me->fHdmiCopyCall) {
++                if (__atomic_load_n(&me->fHdmiKva, __ATOMIC_ACQUIRE) && me->fHdmiCopyCall) {
+                     thread_call_enter(me->fHdmiCopyCall);
+                 } else if (surf != me->fHdmi.lastSurf) {
+                     me->wr(XePipeB::PLANE_STRIDE_1_B, me->rd(XePipeB::PLANE_STRIDE_1_A));
+@@ -1782,27 +1784,35 @@
+             fHdmiSrc[i] = {};
+         }
+     }
+-    bool hdmiShadowInit() {
+-        if (fHdmiKva) return true;
+-        if (!fR) return false;
+-        const size_t total = 2u * kHdmiSlotBytes;
+-        fHdmiMem = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task, kIODirectionInOut, total, 0x7ffffff000ull);
+-        if (!fHdmiMem || fHdmiMem->prepare() != kIOReturnSuccess) { XIFBLOG("hdmi: shadow alloc failed"); return false; }
+-        fHdmiMap = fHdmiMem->createMappingInTask(kernel_task, 0, kIOMapAnywhere | kIOMapWriteCombineCache);
+-        if (!fHdmiMap) { XIFBLOG("hdmi: shadow map failed"); return false; }
+-        fHdmiKva = (uint8_t *)fHdmiMap->getVirtualAddress();
+-        bzero(fHdmiKva, total);
+-        volatile uint64_t *g = (volatile uint64_t *)((volatile uint8_t *)fR + XIFB_GSM) + (kHdmiGgttBase >> 12);
+-        const unsigned nPages = (unsigned)(total >> 12);
+-        for (unsigned i = 0; i < nPages; ++i) {
+-            IOByteCount len = 0;
+-            const addr64_t pa = fHdmiMem->getPhysicalSegment((IOByteCount)i * 4096u, &len, kIOMemoryMapperNone);
+-            if (!pa || (pa & 0xfffu)) { XIFBLOG("hdmi: shadow bad pa at page %u", i); return false; }
+-            g[i] = pa | 1ull | (isMtl() ? (1ull << 53) : 0ull);
++    // Called with the power lock held. Do not take an i915 runtime PM
++    // reference under that lock. Other requests use direct mirror meanwhile.
++    void hdmiShadowInit() {
++        if (fHdmiKva || fMirrorBusy || fMirrorGgtt.mapped()) return;
++        fMirrorBusy = true;
++        IOLockUnlock(fPowerLock);
++        const uint32_t total = 2u * kHdmiSlotBytes;
++        IOBufferMemoryDescriptor *mem = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
++            kernel_task, kIODirectionInOut, total, 0x7ffffff000ull);
++        const bool wired = mem && mem->prepare() == kIOReturnSuccess;
++        IOMemoryMap *mp = wired ? mem->createMappingInTask(kernel_task, 0, kIOMapAnywhere | kIOMapWriteCombineCache) : nullptr;
++        uint8_t *kva = mp ? (uint8_t *)mp->getVirtualAddress() : nullptr;
++        if (kva && fMirrorGgtt.map(mem, total)) {
++            bzero(kva, total);
++            __asm__ volatile("sfence" ::: "memory");
++        } else {
++            kva = nullptr;
++            if (mp) mp->release();
++            if (mem && !fMirrorGgtt.mapped()) {
++                if (wired) mem->complete();
++                mem->release();
++            }
+         }
+-        wr(0x101008, 1); (void)rd(0x101008); // flush GGTT TLB
+-        XIFBLOG("hdmi: 16 MB double-buffered shadow ready at GGTT 0x%08x / 0x%08x", kHdmiGgttBase, kHdmiGgttBase + kHdmiSlotBytes);
+-        return true;
++        IOLockLock(fPowerLock);
++        if (kva) {
++            fHdmiMem = mem; fHdmiMap = mp;
++            __atomic_store_n(&fHdmiKva, kva, __ATOMIC_RELEASE);
++        }
++        fMirrorBusy = false;
+     }
+     const uint8_t *hdmiMapSrc(uint32_t surf, uint32_t bytes) {
+         if (!fR || (surf & 0xfffu) || !bytes || bytes > kHdmiSlotBytes) return nullptr;
+@@ -1853,7 +1863,7 @@
+         const uint32_t slot = fHdmiSlot & 1u;
+         bcopy(src, fHdmiKva + slot * kHdmiSlotBytes, bytes);
+         __asm__ volatile("sfence" ::: "memory");
+-        const uint32_t ggttAddr = kHdmiGgttBase + slot * kHdmiSlotBytes;
++        const uint32_t ggttAddr = fMirrorGgtt.base() + slot * kHdmiSlotBytes;
+         wr(XePipeB::PLANE_STRIDE_1_B, strideReg);
+         wr(XePipeB::PLANE_SURF_1_B, ggttAddr);
+         fHdmiSlot = slot ^ 1u;
+@@ -1903,6 +1913,7 @@
+         if (wantNext) me->hdmiScheduleWatch(nextMs);
+     }
+     void hdmiOffLocked() {
++        ++fMirrorGeneration;
+         __atomic_store_n(&fHdmiVbl, false, __ATOMIC_RELEASE);
+         if (fVblLock) { IOLockLock(fVblLock); vblUpdate(); IOLockUnlock(fVblLock); }
+         if (fHdmiCall) thread_call_cancel(fHdmiCall);
+@@ -1955,12 +1966,17 @@
+     int hdmiSetMode(int reqMode, bool manual = false) {
+         if (!fR || !fPowerLock) return ENODEV;
+         IOLockLock(fPowerLock);
++        const uint64_t generation = ++fMirrorGeneration;
+         if (reqMode <= 0) {
+             if (manual) fHdmiManualOff = true;
+             hdmiOffLocked();
+             IOLockUnlock(fPowerLock);
+             return 0;
+         }
++        if (fPwrState < 2 || fPanelOff) { IOLockUnlock(fPowerLock); return EBUSY; }
++        hdmiShadowInit();
++        // Another request (including off) wins if it arrived during allocation.
++        if (generation != fMirrorGeneration) { IOLockUnlock(fPowerLock); return EBUSY; }
+         if (manual) fHdmiManualOff = false;
+         if (fPwrState < 2 || fPanelOff) { IOLockUnlock(fPowerLock); return EBUSY; }
+         if (fHdmi.active) hdmiOffLocked();
+@@ -1997,7 +2013,6 @@
+             return EIO;
+         }
+         const XeTiming::Mode &m = XeTiming::get(modeId);
+-        hdmiShadowInit();
+         fHdmiLastSrc = ~0u;
+         if (fHdmiKva) hdmiCopyFrameLocked();
+         XIFBLOG("hdmi: Pipe B ON mode=%u (%ux%u@%u.%03u Hz) eld=%u B shadow=%d", modeId, m.h, m.v, m.millihz / 1000, m.millihz % 1000, fHdmi.eldBytes, fHdmiKva ? 1 : 0);
+--- a/kexts/XeGfxIntelFB/xefb_hdmi_fb.h
++++ b/kexts/XeGfxIntelFB/xefb_hdmi_fb.h
+@@ -12,6 +12,7 @@
+ #include <kern/thread_call.h>
+ #include <kern/clock.h>
+ #include "xefb_hdmi_pipeb.h"
++#include "xefb_hdmi_ggtt.h"
+ #include "../XeGfxAGDC/nvrm-agdc-k5.h"
+ #include "../XeGfxAccel/nvrm_vram_abi.h"
+ 
+@@ -157,10 +158,9 @@
+ class XeGfxHdmiFramebuffer : public IOFramebuffer {
+     OSDeclareDefaultStructors(XeGfxHdmiFramebuffer)
+ 
+-    static constexpr uint32_t kGgttBase = 0xfef00000u;     // Preserves [0xFEE00000, 0xFEF00000) for i915 uc_fw_ggtt_offset (GuC/HuC DMA!)
+-    static constexpr uint32_t kCurGgttBase = 0xffe00000u;  // 512 KiB Pipe B HW cursor above 15 MiB scanout (< 0xFFF60000 Pipe A cursor)
+-    static_assert(kGgttBase >= 0xfef00000u, "Must preserve 0xFEE00000..0xFEEFFFFF for GuC/HuC firmware DMA on S3 wake");
+-    static_assert(kGgttBase + (15u * 1024u * 1024u) <= kCurGgttBase, "15 MiB HDMI scanout must not overlap Pipe B cursor");
++    XeHdmiGgtt fScanGgtt;
++    static constexpr uint32_t kCurGgttBase = 0xffe00000u;
++    static_assert(kCurGgttBase >= 0xff200000u, "Keep the cursor above GuC and HuC");
+     static_assert(kCurGgttBase + (512u * 1024u) <= 0xfff60000u, "Pipe B cursor must not overlap Pipe A cursor (0xFFF60000)");
+     static constexpr uint32_t kCurDim = 256u;
+     static constexpr uint32_t kCurSlotBytes = kCurDim * kCurDim * 4u;
+@@ -178,14 +178,14 @@
+     unsigned fPrefMode = 3;             // Default preferred mode (e.g. 3 = 1280x720@60 from xefbhdmi=3)
+     unsigned fOutMode = 3;              // Physical Pipe B output mode (0 = follow scanout; default = xefbhdmi); scaled if != scanout
+ 
+-    // Dedicated physically contiguous Write-Combined scanout surface mapped into GGTT at 0xfef00000
++    // Dedicated physically contiguous Write-Combined scanout surface mapped by i915
+     IOBufferMemoryDescriptor *fScanMem = nullptr;
+     IOMemoryMap *fScanMap = nullptr;
+     uint8_t *fScanKva = nullptr;
+     IOPhysicalAddress fScanPhys = 0;
+     uint32_t fScanBytes = 0;
+ 
+-    // Dedicated Pipe B Hardware Cursor (2x 256x256 ARGB double-buffered at GGTT 0xff700000)
++    // Dedicated Pipe B Hardware Cursor (2x 256x256 ARGB double-buffered at kCurGgttBase)
+     IOBufferMemoryDescriptor *fCurMem = nullptr;
+     IOMemoryMap *fCurMap = nullptr;
+     uint32_t *fCurKva = nullptr;
+@@ -277,18 +277,15 @@
+             if (!pa || (pa & 0xfffu) || segLen < sz) {
+                 mp->release(); m->complete(); m->release(); continue;
+             }
++            if (!fScanGgtt.map(m, sz)) {
++                mp->release();
++                if (fScanGgtt.mapped()) return false; // unmap failed: keep pages wired
++                m->complete(); m->release(); continue;
++            }
+             fScanMem = m; fScanMap = mp; fScanKva = (uint8_t *)mp->getVirtualAddress();
+             fScanPhys = pa; fScanBytes = sz;
+             bzero(fScanKva, sz);
+             __asm__ volatile("sfence" ::: "memory");
+-            // Map pages into GGTT at kGgttBase (0xfef00000)
+-            volatile uint64_t *g = (volatile uint64_t *)((volatile uint8_t *)fR + 0x800000u) + (kGgttBase >> 12);
+-            const unsigned nPages = sz >> 12;
+-            for (unsigned i = 0; i < nPages; ++i)
+-                g[i] = (pa + ((uint64_t)i << 12)) | 1ull | (fIsMtl ? (1ull << 53) : 0ull);
+-            wr(0x101008, 1); (void)rd(0x101008); // flush GGTT TLB
+-            IOLog("XeGfxHdmiFB: %u MiB contiguous scanout at phys 0x%llx -> GGTT 0x%08x\n",
+-                  sz >> 20, (unsigned long long)pa, kGgttBase);
+             return true;
+         }
+         IOLog("XeGfxHdmiFB: contiguous scanout alloc failed\n");
+@@ -451,16 +448,12 @@
+         fRowBytes = rb;
+         publishTimingLocked(modeId);
+         if (fAsleep || (!fConnected && !force)) return true;
+-        // Re-verify GGTT PTEs in case sleep reset them
+-        volatile uint64_t *g = (volatile uint64_t *)((volatile uint8_t *)fR + 0x800000u) + (kGgttBase >> 12);
+-        const unsigned nPages = fScanBytes >> 12;
+-        for (unsigned i = 0; i < nPages; ++i)
+-            g[i] = (fScanPhys + ((uint64_t)i << 12)) | 1ull | (fIsMtl ? (1ull << 53) : 0ull);
+-        wr(0x101008, 1); (void)rd(0x101008);
++        // i915 owns and restores the PTEs, including the platform PAT bits.
++        if (!fScanGgtt.mapped()) return false;
+         RegIo io = { fR };
+         unsigned outMode = (fOutMode && modeValid(fOutMode)) ? fOutMode : modeId;
+         const XeTiming::Mode &o = modeGet(outMode);
+-        const bool ok = XePipeB::enableNative(io, fPipeB, outMode, o, m.h, m.v, kGgttBase, rb, fEdidLen ? fEdid : nullptr, fEdidLen, !force, fVbtPin);
++        const bool ok = XePipeB::enableNative(io, fPipeB, outMode, o, m.h, m.v, fScanGgtt.base(), rb, fEdidLen ? fEdid : nullptr, fEdidLen, !force, fVbtPin);
+         if (ok && fCurReady && fCurLock) {
+             IOInterruptState is = IOSimpleLockLockDisableInterrupt(fCurLock);
+             curWritePtes();
+@@ -797,7 +790,10 @@
+         if (OSData *d = OSData::withBytes(&portNum, 4))  { setProperty("port-number", d); d->release(); }
+         if (OSData *d = OSData::withBytes(kHdaGfx, sizeof kHdaGfx)) { setProperty("hda-gfx", d); d->release(); }
+ 
+-        if (!IOFramebuffer::start(provider)) return false;
++        if (!IOFramebuffer::start(provider)) {
++            releaseDisplayMemory();
++            return false;
++        }
+ 
+         fVblTimer = thread_call_allocate(&XeGfxHdmiFramebuffer::vblFire, this);
+         if (fVblTimer) {
+@@ -820,20 +816,24 @@
+         if (fVblTimer) { thread_call_cancel(fVblTimer); while (!thread_call_free(fVblTimer)) { thread_call_cancel(fVblTimer); IOSleep(5); } fVblTimer = nullptr; }
+         if (fHpdTimer) { thread_call_cancel(fHpdTimer); while (!thread_call_free(fHpdTimer)) { thread_call_cancel(fHpdTimer); IOSleep(5); } fHpdTimer = nullptr; }
+         if (fRestoreCall) { thread_call_cancel(fRestoreCall); while (!thread_call_free(fRestoreCall)) { thread_call_cancel(fRestoreCall); IOSleep(5); } fRestoreCall = nullptr; }
++        releaseDisplayMemory();
++        IOFramebuffer::stop(provider);
++    }
++
++    void releaseDisplayMemory() {
+         if (fLock && fR) {
+             IOLockLock(fLock);
+             if (fPipeB.active) { RegIo io = { fR }; XePipeB::disable(io, fPipeB); }
+             IOLockUnlock(fLock);
+         }
+         OSSafeReleaseNULL(fScanMap);
+-        if (fScanMem) { fScanMem->complete(); OSSafeReleaseNULL(fScanMem); }
++        if (fScanGgtt.unmap() && fScanMem) { fScanMem->complete(); OSSafeReleaseNULL(fScanMem); }
+         fScanKva = nullptr;
+         fCurReady = false;
+         if (fCurLock) { IOSimpleLockFree(fCurLock); fCurLock = nullptr; }
+         OSSafeReleaseNULL(fCurMap);
+         if (fCurMem) { fCurMem->complete(); OSSafeReleaseNULL(fCurMem); }
+         fCurKva = nullptr;
+-        IOFramebuffer::stop(provider);
+     }
+ 
+     IOReturn enableController() override { return kIOReturnSuccess; }
+--- /dev/null
++++ b/kexts/XeGfxIntelFB/xefb_hdmi_ggtt.h
+@@ -0,0 +1,74 @@
++// SPDX-License-Identifier: BSD-2-Clause AND MIT
++#pragma once
++
++// Pipe B scanout must be an i915 drm_mm node, not raw PTEs in the
++// firmware aperture. xg_ggtt_save/restore walks those nodes across S3.
++// Calls require thread context, outside framebuffer and interrupt locks.
++class XeHdmiGgtt {
++    IOService *owner = nullptr;
++    const OSSymbol *releaseFn = nullptr;
++    uint64_t offset = 0;
++public:
++    static constexpr uint64_t firmware = 0xfee00000ull;
++    static constexpr uint32_t maxBytes = 16u << 20;
++    static constexpr bool valid(uint64_t base, uint64_t bytes) {
++        return bytes && bytes <= maxBytes && !(bytes & 4095u) &&
++               !(base & 0x3ffffu) && base <= firmware - bytes;
++    }
++    uint32_t base() const { return (uint32_t)offset; }
++    bool unmap() {
++        if (!owner) return true;
++        int err = -1;
++        if (owner->callPlatformFunction(releaseFn, false, (void *)(uintptr_t)offset,
++                                        nullptr, nullptr, &err) != kIOReturnSuccess || err) {
++            IOLog("XeGfxHdmiFB: GGTT unmap failed (%d), retaining backing pages\n", err);
++            return false;
++        }
++        releaseFn->release(); releaseFn = nullptr;
++        owner->release(); owner = nullptr; offset = 0;
++        return true;
++    }
++    bool mapped() const { return owner != nullptr; }
++    bool map(IOBufferMemoryDescriptor *mem, uint32_t bytes) {
++        if (owner || !mem || !valid(0, bytes) || bytes > mem->getLength()) return false;
++        const unsigned count = bytes >> 12;
++        const size_t len = count * sizeof(uint64_t);
++        uint64_t *pages = (uint64_t *)IOMalloc(len);
++        if (!pages) return false;
++        for (unsigned i = 0; i < count; ++i) {
++            IOByteCount extent = 0;
++            pages[i] = mem->getPhysicalSegment((IOByteCount)i << 12, &extent, kIOMemoryMapperNone);
++            if (!pages[i] || (pages[i] & 4095u) || extent < 4096) {
++                IOFree(pages, len);
++                return false;
++            }
++        }
++        IOService *xe = nullptr;
++        if (OSDictionary *d = IOService::serviceMatching("XeGfxResident")) {
++            xe = IOService::copyMatchingService(d);
++            d->release();
++        }
++        const OSSymbol *fn = OSSymbol::withCStringNoCopy("xgScanoutMap");
++        const OSSymbol *undo = OSSymbol::withCStringNoCopy("xgScanoutUnmap");
++        struct { unsigned long long off; int err; } result = {0, -1};
++        const bool ok = xe && fn && undo &&
++            xe->callPlatformFunction(fn, false, pages, (void *)(uintptr_t)count,
++                                     (void *)(uintptr_t)0xff, &result) == kIOReturnSuccess && !result.err;
++        IOFree(pages, len);
++        if (fn) fn->release();
++        if (!ok) {
++            if (undo) undo->release();
++            if (xe) xe->release();
++            IOLog("XeGfxHdmiFB: no i915 scanout reservation (%d)\n", result.err);
++            return false;
++        }
++        owner = xe; releaseFn = undo; offset = result.off;
++        if (!valid(offset, bytes)) {
++            IOLog("XeGfxHdmiFB: refusing invalid i915 scanout range\n");
++            unmap();
++            return false;
++        }
++        IOLog("XeGfxHdmiFB: i915 scanout GGTT [0x%08x,0x%08x)\n", base(), base()+bytes);
++        return true;
++    }
++};
