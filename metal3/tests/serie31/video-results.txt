@@ -1,0 +1,11 @@
+PASS av1-1-b10-00-quantizer-00.ivf 2
+PASS av1-1-b8-00-quantizer-00.ivf 2
+PASS av1-1-b8-01-size-16x16.ivf 2
+PASS av1-1-b8-02-allintra.ivf 39
+PASS av1-1-b8-03-sizeup.mkv.ivf 20
+PASS av1-1-b8-22-svc-L1T2.ivf 8
+PASS vp90-2-00-quantizer-00.webm.ivf 2
+PASS vp90-2-02-size-130x132.webm.ivf 10
+PASS vp90-2-05-resize.ivf 10
+PASS vp90-2-08-tile-4x4.webm.ivf 5
+PASS vp92-2-20-10bit-yuv420.webm.ivf 10

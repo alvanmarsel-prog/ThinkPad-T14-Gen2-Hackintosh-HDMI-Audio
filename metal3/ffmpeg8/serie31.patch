@@ -1,0 +1,158 @@
+--- a/libavcodec/av1dec.c
++++ b/libavcodec/av1dec.c
+@@ -1352,6 +1352,13 @@
+ 
+                 if (s->cur_frame.f) {
+                     ret = set_output_frame(avctx, frame);
++#if CONFIG_AV1_VIDEOTOOLBOX_HWACCEL
++                    if (!ret && avctx->hwaccel && avctx->pix_fmt == AV_PIX_FMT_VIDEOTOOLBOX && frame->buf[0]) {
++                        ret = ff_videotoolbox_av1_show_existing(avctx, frame, i + 1);
++                        if (ret < 0)
++                            av_frame_unref(frame);
++                    }
++#endif
+                     if (ret < 0) {
+                         av_log(avctx, AV_LOG_ERROR, "Set output frame error.\n");
+                         goto end;
+--- a/libavcodec/av1dec.h
++++ b/libavcodec/av1dec.h
+@@ -121,4 +121,6 @@
+     int operating_point;
+ } AV1DecContext;
+ 
++int ff_videotoolbox_av1_show_existing(AVCodecContext *avctx, AVFrame *frame, int end);
++
+ #endif /* AVCODEC_AV1DEC_H */
+--- a/libavcodec/videotoolbox.c
++++ b/libavcodec/videotoolbox.c
+@@ -727,7 +727,7 @@
+         vtctx->frame = NULL;
+     }
+ 
+-    if (!image_buffer && !status && vtctx->hidden_vp9)
++    if (!image_buffer && !status && vtctx->hidden_frame)
+         return;
+     if (!image_buffer) {
+         // kVTVideoDecoderReferenceMissingErr, defined since the macOS 12 SDKs
+@@ -1096,7 +1096,7 @@
+     }
+ 
+     if (!vtctx->frame)
+-        return vtctx->hidden_vp9 && !vtctx->reconfig_needed ? 0 : AVERROR_UNKNOWN;
++        return vtctx->hidden_frame && !vtctx->reconfig_needed ? 0 : AVERROR_UNKNOWN;
+ 
+     return videotoolbox_buffer_create(avctx, frame);
+ }
+--- a/libavcodec/videotoolbox_av1.c
++++ b/libavcodec/videotoolbox_av1.c
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include "libavutil/mem.h"
++#include "libavutil/refstruct.h"
+ 
+ #include "av1dec.h"
+ #include "hwaccel_internal.h"
+@@ -77,19 +78,44 @@
+     return 0;
+ }
+ 
+-static int videotoolbox_av1_end_frame(AVCodecContext *avctx)
++static int submit_units(AVCodecContext *avctx, AVFrame *frame, int end, int hidden)
+ {
+     const AV1DecContext *s = avctx->priv_data;
+     VTContext *vtctx = avctx->internal->hwaccel_priv_data;
+-    AVFrame *frame = s->cur_frame.f;
+-
++    vtctx->hidden_frame = hidden;
+     vtctx->bitstream_size = 0;
+-    for (int i = s->start_unit; i < s->nb_unit; i++)
+-        ff_videotoolbox_buffer_append(vtctx, s->current_obu.units[i].data,
+-                                      s->current_obu.units[i].data_size);
++    for (int i = s->start_unit; i < end; i++) {
++        const CodedBitstreamUnit *unit = &s->current_obu.units[i];
++        if (unit->data_size > INT_MAX - vtctx->bitstream_size)
++            return AVERROR_INVALIDDATA;
++        int ret = ff_videotoolbox_buffer_append(vtctx, unit->data, unit->data_size);
++        if (ret < 0)
++            return ret;
++    }
+     return ff_videotoolbox_common_end_frame(avctx, frame);
+ }
+ 
++static int videotoolbox_av1_end_frame(AVCodecContext *avctx)
++{
++    const AV1DecContext *s = avctx->priv_data;
++    return submit_units(avctx, s->cur_frame.f, s->nb_unit, !s->raw_frame_header->show_frame);
++}
++
++int ff_videotoolbox_av1_show_existing(AVCodecContext *avctx, AVFrame *frame, int end)
++{
++    // The reference may have been decoded without emitting a pixel buffer.
++    // Ask VT to display that slot into a fresh output wrapper.
++    int w = frame->width, h = frame->height;
++    av_buffer_unref(&frame->buf[0]);
++    av_refstruct_unref(&frame->private_ref);
++    int ret = ff_videotoolbox_alloc_frame(avctx, frame);
++    if (ret < 0)
++        return ret;
++    frame->width = w;
++    frame->height = h;
++    return submit_units(avctx, frame, end, 0);
++}
++
+ const FFHWAccel ff_av1_videotoolbox_hwaccel = {
+     .p.name         = "av1_videotoolbox",
+     .p.type         = AVMEDIA_TYPE_VIDEO,
+--- a/libavcodec/videotoolbox_vp9.c
++++ b/libavcodec/videotoolbox_vp9.c
+@@ -128,7 +128,7 @@
+     VTContext *vtctx = avctx->internal->hwaccel_priv_data;
+ 
+     // A hidden VP9 reference can complete successfully without an image.
+-    vtctx->hidden_vp9 = h->h.invisible;
++    vtctx->hidden_frame = h->h.invisible;
+     return ff_videotoolbox_common_end_frame(avctx, frame);
+ }
+ 
+--- a/libavcodec/vp9.c
++++ b/libavcodec/vp9.c
+@@ -32,6 +32,7 @@
+ #include "profiles.h"
+ #include "progressframe.h"
+ #include "libavutil/refstruct.h"
++#include "libavutil/hwcontext.h"
+ #include "thread.h"
+ #include "pthread_internal.h"
+ 
+@@ -251,7 +252,18 @@
+         *fmtp++ = s->pix_fmt;
+         *fmtp = AV_PIX_FMT_NONE;
+ 
+-        ret = ff_get_format(avctx, pix_fmts);
++#if CONFIG_VP9_VIDEOTOOLBOX_HWACCEL
++        // Inter frames can reference surfaces of the previous size.
++        // Recreating the decoder would discard those references.
++        if (avctx->pix_fmt == AV_PIX_FMT_VIDEOTOOLBOX && avctx->hwaccel &&
++            avctx->hw_frames_ctx && s->pix_fmt == s->gf_fmt &&
++            !s->s.h.keyframe &&
++            w <= ((AVHWFramesContext *)avctx->hw_frames_ctx->data)->width &&
++            h <= ((AVHWFramesContext *)avctx->hw_frames_ctx->data)->height)
++            ret = AV_PIX_FMT_VIDEOTOOLBOX;
++        else
++#endif
++            ret = ff_get_format(avctx, pix_fmts);
+         if (ret < 0)
+             return ret;
+ 
+--- a/libavcodec/vt_internal.h
++++ b/libavcodec/vt_internal.h
+@@ -45,7 +45,7 @@
+     // Current H264 parameters (used to trigger decoder restart on SPS changes).
+     uint8_t                     sps[3];
+     bool                        reconfig_needed;
+-    bool                        hidden_vp9;
++    bool                        hidden_frame;
+ 
+     void *logctx;
+ } VTContext;
