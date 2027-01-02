@@ -2,6 +2,8 @@
 
 Instaladores, configuración de OpenCore y controladores para los modelos **20W0 y 20W1 con Intel Iris Xe**. Las pruebas de referencia se realizaron en un T14 Gen 2 con Core i5-1145G7, Iris Xe `8086:9A49` y macOS 15.8.5. Comprueba el hardware de tu unidad antes de instalar. La variante AMD queda fuera de este proyecto.
 
+[Investigación completa de la T14](docs/RESEARCH.md) · [Tablas de laboratorio](docs/MEASUREMENTS.md)
+
 [Serie 31 · código, pruebas y comparación con XeGfx](metal3/tests/serie31/README.md) · Solo fuentes. Los instaladores publicados conservan su versión.
 
 [Descargas](#descargas) · [Instalación](#instalación) · [Actualización](#actualización) · [Compatibilidad](#compatibilidad) · [Desarrollo](#desarrollo)

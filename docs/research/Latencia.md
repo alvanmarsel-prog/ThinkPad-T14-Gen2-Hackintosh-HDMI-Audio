@@ -1,0 +1,8 @@
+# Serie 31 · pantalla completa
+48 transiciones con geometría correcta. Orden A P S S P A, cuatro ciclos por proceso, excluido el primero. Perfilado de los dos primeros procesos. A usa Metal activo, P ventana AppKit sin capa Metal propia y S capa estática. Los tres comparten compositor y controlador del sistema.
+
+Medianas de transición de 599,39 ms (A), 606,47 ms (P) y 602,76 ms (S). En medidas.txt cada fila de entrada o salida contiene cantidad y medianas en ms de duración, máximo intervalo del temporizador, máxima espera de una tarea enviada al hilo principal cada 8 ms tras completar la anterior, inicio de esa espera relativo al comienzo y fin relativo al primer sondeo con geometría correcta. No son mediciones de cuadros perdidos.
+
+Las filas finales detallan el cuadro cuya adquisición más se solapó con la transición. Columnas en ms de espera por nextDrawable, retorno relativo al final de AppKit, tiempo desde retorno hasta callback de finalización y duración GPU declarada. En 12 transiciones activas el retorno ocurrió 22,11 ms después del final como mediana. La primera presentación registrada con tamaño de destino tras el final tardó 90,07 ms de mediana según analysis.py --partial. Estas esperas se solapan con la animación y no deben sumarse entre sí.
+
+1-A.sample y 2-P.sample muestran consultas de orden de ventanas en AppKit que esperan en SLSConnectionSynchronizeSLSCATransaction. La espera de nextDrawable ocurre en otro hilo. Son muestras agregadas y no identifican la causa interna de cada demora. La prueba no aísla WindowServer de XeGfx ni reproduce contenido complejo de Chrome o ChatGPT. Siguiente comprobación útil en aplicaciones reales, correlacionar fin de animación con primer cuadro correcto y espera de la cola principal.

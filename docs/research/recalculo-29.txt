@@ -1,0 +1,60 @@
+=== 1. VERIFICA (S29 default + NO_FMT_CACHE) ===
+  s29_default: 2048 OK | rss_peak=80.39 MiB
+  s29_nofmtcache: 2048 OK | rss_peak=78.41 MiB
+
+=== 2. FRAGMENTACION CON BUFFER PERSISTENTE (24B vs 25F vs S29) ===
+  24B: alloc_ms= 70.240 ms | delta_mib= 31.48 MiB | blocks=[3, 3, 3, 3]
+  25F: alloc_ms= 83.540 ms | delta_mib= 31.33 MiB | blocks=[3, 3, 3, 3]
+  S29: alloc_ms=  1.430 ms | delta_mib=  0.01 MiB | blocks=[2, 2, 2, 2]
+
+=== 3. CREACION DE TEXTURAS OPT CCS Y WRAPS IOSURFACE ===
+  24B         : opt_300=  19.66 ms | wrap_299=  31.34 ms
+  S29_NOCACHE : opt_300=  17.40 ms | wrap_299=  29.01 ms
+  S29         : opt_300=  17.17 ms | wrap_299=  31.29 ms
+
+=== 4. RECLAMO COMPLETO BAJO PRESION (g_hkeep + g_bpark + pools) ===
+  rep 1: hkeep=16->0 mem_before=62.72 mem_after=4.75 reclaimed_mib=57.98 bad=0 | pid 21572 NVMTL: memory pressure reclaim: drained 4 parked buffers (32784 KB) and 2 empty pool blocks (10240 KB)
+  rep 2: hkeep=16->0 mem_before=62.38 mem_after=4.45 reclaimed_mib=57.93 bad=0 | pid 21576 NVMTL: memory pressure reclaim: drained 4 parked buffers (32784 KB) and 2 empty pool blocks (10240 KB)
+  rep 3: hkeep=16->0 mem_before=62.27 mem_after=4.32 reclaimed_mib=57.95 bad=0 | pid 21578 NVMTL: memory pressure reclaim: drained 4 parked buffers (32784 KB) and 2 empty pool blocks (10240 KB)
+
+=== 5. COLAS A/B (24B vs S29, 6 pares) ===
+  [1q]
+    p95 submit_ms           :   0.035 ->   0.044 ms (+25.20%) | B wins 1/6
+    p95 completion_delay_ms :   0.494 ->   0.683 ms (+38.27%) | B wins 0/6
+    p95 total_ms            :  93.900 ->  93.202 ms ( -0.74%) | B wins 4/6
+    med makespan_ms         : 105.776 -> 105.506 ms ( -0.26%) | B wins 4/6
+  [4q_hilo]
+    p95 submit_ms           :   0.040 ->   0.040 ms ( -2.09%) | B wins 4/6
+    p95 completion_delay_ms :   2.133 ->   2.237 ms ( +4.89%) | B wins 2/6
+    p95 total_ms            :  93.139 ->  92.705 ms ( -0.47%) | B wins 4/6
+    med makespan_ms         : 104.335 -> 104.341 ms ( +0.01%) | B wins 3/6
+  [4q_hilos]
+    p95 submit_ms           :   0.096 ->   0.107 ms (+11.77%) | B wins 1/6
+    p95 completion_delay_ms :   2.298 ->   1.936 ms (-15.74%) | B wins 6/6
+    p95 total_ms            :  96.174 ->  96.052 ms ( -0.13%) | B wins 3/6
+    med makespan_ms         : 104.329 -> 104.579 ms ( +0.24%) | B wins 3/6
+
+=== 6. MIX A/B (24B vs S29, 52 procesos) ===
+  n= 32 A0: lote=  4.142 ms | peor=  8.887 ms | mem=12.545 MiB
+  n= 32 A1: lote=  3.897 ms | peor=  5.268 ms | mem=12.486 MiB
+  n= 32 B0: lote=  3.776 ms | peor=  5.510 ms | mem=12.541 MiB
+  n= 32 B1: lote=  3.674 ms | peor=  4.617 ms | mem=12.549 MiB
+    A0->B0 wins (lote/peor/mem): 3/6, 2/6, 5/6
+    A1->B1 wins (lote/peor/mem): 2/6, 3/6, 1/6
+  n=128 A0: lote=  7.963 ms | peor=  8.598 ms | mem=20.018 MiB
+  n=128 A1: lote=  3.640 ms | peor=  5.076 ms | mem=19.904 MiB
+  n=128 B0: lote=  8.442 ms | peor= 10.719 ms | mem=20.350 MiB
+  n=128 B1: lote=  3.727 ms | peor=  4.785 ms | mem=19.994 MiB
+    A0->B0 wins (lote/peor/mem): 2/6, 2/6, 2/6
+    A1->B1 wins (lote/peor/mem): 2/6, 5/6, 2/6
+
+=== 7. LOTE & COPIAS A/B (4 pares) ===
+  lote   :  12.324 ->  12.428 ms ( +0.84%) | B wins 2/4
+  copias :   1.730 ->   1.823 ms ( +5.41%) | B wins 1/4
+
+=== 8. LARGA (120 ciclos S29) & SOAK 60 s ===
+  reuse=0: blocks MiB=[16.99, 19.03, 21.4, 24.54, 25.53, 26.49] | alive_end=24 | MODE 1 32640 3195984 0 0
+  reuse=1: blocks MiB=[21.14, 21.71, 21.96, 22.36, 22.54, 22.6] | alive_end=0 | MODE 1 32640 4131392 0 0
+  SOAK_OK iters=15 elapsed=62.15s total_cmds=80640 errors=0
+
+VERIFICACION COMPLETA OK · total_comandos_gpu=229056 · cuadros_render=576

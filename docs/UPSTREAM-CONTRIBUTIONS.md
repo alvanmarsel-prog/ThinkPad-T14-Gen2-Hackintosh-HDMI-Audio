@@ -1,4 +1,6 @@
 # Upstream Technical Contributions & Tiger Lake (`8086:9A49`) Findings
+[Research chronology, superseded findings and paired Series 31 tests](RESEARCH.md)
+
 
 > **Upstream Credit:** Built directly on **[`rodgod-rr/XeGfx-intel-drivers`](https://github.com/rodgod-rr/XeGfx-intel-drivers)** (`main` @ `7007e77`, `v0.3.2-beta.2+`), [`watchthelight-labs/WTLIntelGfx`](https://github.com/watchthelight-labs/WTLIntelGfx), NullMoth Systems, Mesa ANV, and [`yuanshuai2017/OpenUSB4`](https://github.com/yuanshuai2017/OpenUSB4) (`v0.12.0`).  
 > This document summarizes every standalone fix, hardware finding, and test suite verified on a **Lenovo ThinkPad T14 Gen 2 Intel (`20W1`, i5-1145G7, Intel Iris Xe `8086:9A49`, macOS Sequoia `15.8.5 / 24H350`)** so upstream maintainers can cherry-pick or review any piece independently.

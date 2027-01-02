@@ -1,0 +1,53 @@
+=== 1. VERIFICA (S30 default + fallback UL=0 SM=0) ===
+  s30_default: 2048 OK | rss_peak=79.51 MiB
+  s30_fallback_off: 2048 OK | rss_peak=79.31 MiB
+
+=== 2. SEGURIDAD ADVERSARIAL (gpuAddress, bindless, prologo, _stTwin, MTLHeap) ===
+  5 escenarios adversariales x 3 modos (1, 2, 0): OK · ref=0 bound=0
+
+=== 3. HUELLA APP PEQUENA (bloques progresivos 2 MiB vs 32 MiB) ===
+  S29_default     : foot_mib=6.73 bad=0 | pools=['buffer pool: block #1 mapped (2 MiB, system RAM BY DESIGN - Shared is system RAM on a discrete GPU (batch 56; NVMTL_SHARED_VRAM=1 opts in); 0 VRAM blocks, memory type 1); 0 pooled buffers live in 0 bytes of ranges']
+  S29_SM1_old32M  : foot_mib=6.87 bad=0 | pools=['optimal image pool: 32 MiB block, memory type 0, 1 pool blocks in all', 'buffer pool: block #2 mapped (2 MiB, system RAM BY DESIGN - Shared is system RAM on a discrete GPU (batch 56; NVMTL_SHARED_VRAM=1 opts in); 0 VRAM blocks, memory type 1); 1 pooled buffers live in 81983 bytes of ranges', 'private buffer pool: 32 MiB block, memory type 0, 3 pool blocks in all']
+  S30_default     : foot_mib=6.78 bad=0 | pools=['optimal image pool: 2 MiB block, memory type 0, 1 pool blocks in all', 'buffer pool: block #2 mapped (2 MiB, system RAM BY DESIGN - Shared is system RAM on a discrete GPU (batch 56; NVMTL_SHARED_VRAM=1 opts in); 0 VRAM blocks, memory type 1); 1 pooled buffers live in 81983 bytes of ranges', 'private buffer pool: 2 MiB block, memory type 0, 3 pool blocks in all']
+
+=== 4. LISTA-OBJETOS & LISTA-USO A/B (S29 default vs S30 default, 4 pares) ===
+  [lista-objetos]
+    bo   :   58.0 ->   21.0 BOs/envio (-63.79%) | B wins 4/4
+    kern :   44.0 ->   22.0 us/envio  (-50.00%) | B wins 4/4
+    cpu  :  154.5 ->  136.0 us        (-11.97%) | B wins 4/4
+  [lista-uso]
+    bo   :  153.5 ->   42.5 BOs/envio (-72.31%) | B wins 4/4
+    kern :  204.0 ->  111.5 us/envio  (-45.34%) | B wins 4/4
+    cpu  :  731.5 ->  579.5 us        (-20.78%) | B wins 4/4
+
+=== 5. COLAS A/B (S29 default vs S30 default, 6 pares) ===
+  [1q]
+    p95 submit_ms           :   0.035 ->   0.035 ms ( -0.09%) | B wins 4/6
+    p95 completion_delay_ms :   0.409 ->   0.405 ms ( -1.13%) | B wins 3/6
+    p95 total_ms            :  94.051 ->  93.676 ms ( -0.40%) | B wins 4/6
+    med makespan_ms         : 105.310 -> 105.424 ms ( +0.11%) | B wins 2/6
+  [4q_hilo]
+    p95 submit_ms           :   0.036 ->   0.036 ms ( +0.88%) | B wins 5/6
+    p95 completion_delay_ms :   2.095 ->   2.088 ms ( -0.32%) | B wins 4/6
+    p95 total_ms            :  93.150 ->  93.141 ms ( -0.01%) | B wins 4/6
+    med makespan_ms         : 104.365 -> 104.453 ms ( +0.08%) | B wins 2/6
+  [4q_hilos]
+    p95 submit_ms           :   0.075 ->   0.078 ms ( +3.38%) | B wins 3/6
+    p95 completion_delay_ms :   0.971 ->   1.548 ms (+59.36%) | B wins 2/6
+    p95 total_ms            :  96.672 ->  96.766 ms ( +0.10%) | B wins 1/6
+    med makespan_ms         : 104.766 -> 104.410 ms ( -0.34%) | B wins 5/6
+
+=== 6. MIX A/B (S29 default [0] vs S30 default [1] + verify [2]) ===
+  n= 32: lote  4.545-> 4.491 ms ( -1.19%, 4/6) | peor  6.153-> 6.425 ms ( +4.41%, 4/6) | mem 12.87->12.90 MiB
+  n=128: lote  9.063-> 4.522 ms (-50.11%, 6/6) | peor 10.064-> 7.139 ms (-29.07%, 6/6) | mem 20.09->20.22 MiB
+
+=== 7. LOTE & COPIAS A/B (4 pares) ===
+  lote   :  13.708 ->  12.476 ms ( -8.98%) | B wins 4/4
+  copias :   1.648 ->   1.659 ms ( +0.62%) | B wins 3/4
+
+=== 8. LARGA (120 ciclos S30 default) & SOAK 60 s ===
+  reuse=0: blocks MiB=[16.09, 19.39, 21.57, 24.79, 25.84, 26.59] | alive_end=24 | MODE 1 32640 3208496 0 0
+  reuse=1: blocks MiB=[21.35, 22.08, 22.39, 22.76, 22.79, 22.82] | alive_end=0 | MODE 1 32640 4131392 0 0
+  SOAK_OK iters=18 elapsed=63.2s total_cmds=79056 errors=0
+
+VERIFICACION COMPLETA OK · total_comandos_gpu=220928 · cuadros_render=576
