@@ -6,7 +6,7 @@ Instaladores, configuración de OpenCore y controladores para los modelos **20W0
 
 [Investigación completa de la T14](docs/RESEARCH.md) · [Tablas de laboratorio](docs/MEASUREMENTS.md)
 
-[Serie 31 · código, pruebas y comparación con XeGfx](metal3/tests/serie31/README.md) · Solo fuentes. Los instaladores publicados conservan su versión.
+[Serie 31 · código, pruebas y comparación con XeGfx](metal3/tests/serie31/README.md) · Incluida en la instalación completa de Metal 3 4.2.0 en pruebas. La actualización exclusiva del framebuffer no instala el plugin. FFmpeg se distribuye por separado.
 
 [Descargas](#descargas) · [Instalación](#instalación) · [Actualización](#actualización) · [Compatibilidad](#compatibilidad) · [Desarrollo](#desarrollo)
 
@@ -15,6 +15,7 @@ Instaladores, configuración de OpenCore y controladores para los modelos **20W0
 | Edición y notas de versión | Windows · EXE | macOS · DMG | Integridad |
 |---|---|---|---|
 | [Metal 3 · 4.0.0 estable](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/tag/v4.0.0-metal3) | [Crear USB](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.0.0-metal3/ThinkPad-T14-Gen2-Metal3-USB-Creator.exe) | [Instalador](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.0.0-metal3/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg) | [SHA-256](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.0.0-metal3/SHA256SUMS.txt) |
+| [Metal 3 · 4.2.0 Serie 31 en pruebas](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/tag/v4.2.0-metal3) | [Crear USB](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.2.0-metal3/ThinkPad-T14-Gen2-Metal3-USB-Creator.exe) | [Instalador](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.2.0-metal3/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg) | [SHA-256](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.2.0-metal3/SHA256SUMS.txt) |
 | [Metal 3 · 4.1.0 en pruebas](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/tag/v4.1.0-metal3) | [Crear USB](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.1.0-metal3/ThinkPad-T14-Gen2-Metal3-USB-Creator.exe) | [Instalador](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.1.0-metal3/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg) | [SHA-256](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v4.1.0-metal3/SHA256SUMS.txt) |
 | [Metal 2 · 1.0.0 clásica](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/tag/v1.0.0) | [Crear USB](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v1.0.0/ThinkPad-T14-Gen2-USB-Creator.exe) | [Instalador](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v1.0.0/ThinkPad-T14-Gen2-Installer-macOS.dmg) | [SHA-256](https://github.com/alvanmarsel-prog/ThinkPad-T14-Gen2-Hackintosh-HDMI-Audio/releases/download/v1.0.0/SHA256SUMS.txt) |
 

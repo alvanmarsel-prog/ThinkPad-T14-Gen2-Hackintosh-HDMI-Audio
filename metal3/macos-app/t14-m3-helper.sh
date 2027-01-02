@@ -272,7 +272,7 @@ cmd_install_metal3_stack() {
         chown -R root:wheel "${ext}/${k}.kext"
     done
 
-    log_info "Instalando y firmando NVMTLDriverXe.bundle (fix mipmaps 3D/array) + libnvmtl_translate.dylib (fix Mesh Shaders)..."
+    log_info "Instalando y firmando NVMTLDriverXe.bundle (Serie 31) + libnvmtl_translate.dylib (fix Mesh Shaders)..."
     ditto "${PAYLOAD_DIR}/NVMTLDriverXe.bundle" "${tmp_stage}/NVMTLDriverXe.bundle"
     xattr -rc "${tmp_stage}/NVMTLDriverXe.bundle" 2>/dev/null || true
     chown -R root:wheel "${tmp_stage}/NVMTLDriverXe.bundle"
@@ -687,7 +687,7 @@ cmd_auto_phase2() {
 }
 
 cmd_diagnostics() {
-    echo "=== DIAGNÓSTICO THINKPAD T14 GEN 2 — METAL 3 EDITION (v4.0.0) ==="
+    echo "=== DIAGNÓSTICO THINKPAD T14 GEN 2 — METAL 3 EDITION (v4.2.0) ==="
     echo "macOS: $(sw_vers -productVersion) ($(sw_vers -buildVersion)) | Modelo: $(sysctl -n hw.model)"
     echo ""
     echo "--- Gráficos y Metal 3 ---"

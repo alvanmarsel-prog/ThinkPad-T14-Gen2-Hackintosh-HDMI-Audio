@@ -59,7 +59,7 @@ namespace ThinkPadT14Metal3UsbCreator
 
         public MainForm()
         {
-            Text = "ThinkPad T14 Gen 2 Intel — Creador USB Metal 3 Edition (v4.1.0)";
+            Text = "ThinkPad T14 Gen 2 Intel — Creador USB Metal 3 Edition (v4.2.0)";
             Size = new Size(700, 610);
             MinimumSize = new Size(700, 610);
             MaximumSize = new Size(700, 610);

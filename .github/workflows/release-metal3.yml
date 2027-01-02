@@ -34,7 +34,10 @@ jobs:
             MNT="/tmp/m3-dmg-mnt"
             mkdir -p "$MNT"
             hdiutil attach /tmp/m3-payload/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg -mountpoint "$MNT" -nobrowse -readonly
-            hdiutil detach "$MNT" -force
+            trap 'hdiutil detach "$MNT" -force' EXIT
+            cp "$MNT/ThinkPad T14 Gen 2 Metal 3 Installer.app/Contents/Resources/XeGfx-Metal3-Binaries.tar.gz" /tmp/m3-payload/
+            hdiutil detach "$MNT"
+            trap - EXIT
           fi
           bash metal3/macos-app/prepare-payload.sh /tmp/m3-payload/XeGfx-Metal3-Binaries.tar.gz /tmp/m3-payload/updated.tar.gz
           zsh metal3/tests/installer.zsh
@@ -139,7 +142,7 @@ jobs:
       - name: Upload tested bundle for manual release
         uses: actions/upload-artifact@v4
         with:
-          name: metal3-4.1.0
+          name: metal3-4.2.0
           path: |
             metal3/windows-usb-creator/bin/Release/net48/ThinkPad-T14-Gen2-Metal3-USB-Creator.exe
             dist-macos/ThinkPad-T14-Gen2-Metal3-Installer-macOS.dmg

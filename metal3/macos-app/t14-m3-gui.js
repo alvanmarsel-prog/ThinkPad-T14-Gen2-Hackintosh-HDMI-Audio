@@ -87,7 +87,7 @@ function run(argv) {
       if (idx > 0) map[line.substring(0, idx)] = line.substring(idx + 1);
     });
     state.detect = map;
-    if (state.lblMeta) state.lblMeta.stringValue = $("macOS " + (map.OS_VER || "?") + "  •  " + (map.MODEL || "ThinkPad T14 Gen 2") + "  •  Metal 3 Edition v4.1.0");
+    if (state.lblMeta) state.lblMeta.stringValue = $("macOS " + (map.OS_VER || "?") + "  •  " + (map.MODEL || "ThinkPad T14 Gen 2") + "  •  Metal 3 Edition v4.2.0");
     if (state.lblTitle) state.lblTitle.stringValue = $(map.PHASE_TITLE || "Estado detectado");
     if (state.lblDesc) state.lblDesc.stringValue = $(map.PHASE_DESC || "");
     if (state.btnMain) state.btnMain.title = $(map.BUTTON_LABEL || "Ejecutar");
@@ -174,12 +174,12 @@ function run(argv) {
     $.NSBackingStoreBuffered,
     false
   );
-  win.title = $("ThinkPad T14 Gen 2 — Metal 3 Edition Installer (v4.1.0)");
+  win.title = $("ThinkPad T14 Gen 2 — Metal 3 Edition Installer (v4.2.0)");
   win.center;
   state.win = win;
 
   var cv = win.contentView;
-  cv.addSubview(makeLabel("ThinkPad T14 Gen 2 Intel — Metal 3 Edition (v4.1.0)", 24, 474, 650, 26, 18, true, false));
+  cv.addSubview(makeLabel("ThinkPad T14 Gen 2 Intel — Metal 3 Edition (v4.2.0)", 24, 474, 650, 26, 18, true, false));
   state.lblMeta = makeLabel("Detectando sistema...", 24, 452, 650, 18, 12, false, true);
   cv.addSubview(state.lblMeta);
 
@@ -210,7 +210,7 @@ function run(argv) {
   state.txtLog = tv;
 
   refreshState();
-  appendLog("Listo. Paquete Metal 3 Edition v4.1.0 — conserva la edición Metal 2 intacta en su propio release v1.0.0.");
+  appendLog("Listo. Paquete Metal 3 Edition v4.2.0 — conserva la edición Metal 2 intacta en su propio release v1.0.0.");
 
   win.makeKeyAndOrderFront(null);
   app.activateIgnoringOtherApps(true);
