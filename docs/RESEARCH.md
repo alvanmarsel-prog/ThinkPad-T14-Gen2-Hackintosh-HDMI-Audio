@@ -1,5 +1,7 @@
 # ThinkPad T14 Gen 2 · XeGfx research record
 
+[Implementation guide](IMPLEMENTATION.md) · [Source map](SOURCE-MAP.md)
+
 **Intel Core i5-1145G7 · Iris Xe 8086:9A49 · 1920 × 1080 at 60 Hz · macOS 15.8.5 (24H350) · OpenCore 1.0.8**
 
 The project covered display bring-up, sleep, video, Metal correctness, application latency and deployment. This record connects the earlier hardware work to the Series 31 plugin. [Historical measurement tables in Spanish](MEASUREMENTS.md) preserve the original units and results, including regressions. Only the [paired plugin study](../metal3/tests/serie31/README.md) used upstream 8df8dc4 as a direct control. The earlier experiments used different builds, test methods and baselines.

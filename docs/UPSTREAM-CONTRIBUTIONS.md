@@ -34,7 +34,7 @@ After one sleep/wake cycle without an external display, the kernel reported full
   3. `video/src/xeav1dec.c` + `video/src/xevp9dec.c`: dynamic resolution change (`vk_close` + `max(w, maxExt)`) for adaptive streams.
   4. Zero-copy `IOSurface` fast-path (`/Library/GPUBundles/nvmtl-xe/video-direct`): **2.54× faster** 4K H.264 decode (`95.69 ms` vs `243.47 ms/img`).
 - **Live Proof ([`docs/logs/phase14-upstream-cert.txt`](logs/phase14-upstream-cert.txt)):**
-  - **`95/95 PASS, 0 FAIL, 0 SKIP`** (Vulkan Video `56/56` + VideoToolbox registered `30/30` + Pure VT no-Metal `9/9`, every encode checked across all 30 frames with mean PSNR ≥ 40 dB and worst frame ≥ 30 dB).
+  - **`95/95 PASS, 0 FAIL, 0 SKIP`** (Vulkan Video `56/56` + VideoToolbox registered `30/30` + Pure VT no-Metal `9/9`, 23 quality checks covering 624 frames across 20 clips of 30 frames and three clips of eight frames, with mean PSNR ≥ 40 dB and worst frame ≥ 30 dB).
   - Low-latency HEVC HW encode (`xelowlat.c`): `61.4 dB` (`30/30`, `0 wrong`).
 
 ---
